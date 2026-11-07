@@ -1,0 +1,16 @@
+**/node_modules/
+**/dist/
+**/data/
+**/.private/
+**/.qa/
+**/.runtime/
+**/stage-*/
+**/tools/InnoSetup/
+/downloads/
+/quiz-site/docs/plans/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+.env
+.env.*

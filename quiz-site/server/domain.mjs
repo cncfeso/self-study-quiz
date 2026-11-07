@@ -1,0 +1,274 @@
+import { uid } from './store.mjs';
+export const day = (time) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Singapore',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(time));
+export const addDays = (date, n) =>
+  new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export const intervals = [1, 3, 7, 14, 30];
+export function fail(message, status = 400) {
+  throw Object.assign(new Error(message), { statusCode: status });
+}
+export function bankAccess(store, user, bankId, edit = false) {
+  const b = store.get('banks', bankId);
+  if (!b || !(b.owner === user.id || (!edit && (b.shared || []).includes(user.id))))
+    fail('没有访问该题库的权限', 403);
+  return b;
+}
+export function available(store, user, q) {
+  try {
+    return q.status === 'confirmed' && !bankAccess(store, user, q.parent).archived;
+  } catch {
+    return false;
+  }
+}
+export function questionProblems(q) {
+  const issues = [];
+  if (!['single', 'multi', 'judge'].includes(q.type)) issues.push('请选择支持的题型');
+  if (!q.stem?.trim()) issues.push('题干不能为空');
+  if (q.type !== 'judge' && (!q.options || q.options.length < 2)) issues.push('选项至少需要两项');
+  if (q.options?.some((o) => !o.text?.trim())) issues.push('选项内容不能为空');
+  const ids = new Set((q.options || []).map((o) => o.id));
+  if (ids.size !== (q.options || []).length) issues.push('选项标识重复');
+  if (!q.answer?.length) issues.push('缺少确认答案');
+  if (q.type === 'judge' && q.answer?.some((a) => !['true', 'false'].includes(a)))
+    issues.push('判断题答案无效');
+  if (q.type !== 'judge' && q.answer?.some((a) => !ids.has(a))) issues.push('答案引用不存在的选项');
+  if (q.type === 'single' && q.answer?.length !== 1) issues.push('单选题必须只有一个正确答案');
+  if ((q.stem?.match(/[（(]\s*(?:[A-H](?:[\s,，、]*[A-H])*|[√✓×✕Xx])\s*[）)]/g) || []).length > 1)
+    issues.push('疑似多个作答空位，请拆题或改写后确认');
+  if (q.mediaRequired && !(q.media || []).length)
+    issues.push('本题需要图片，请关联必要配图或明确确认无需配图');
+  return issues;
+}
+export function safeQuestion(q) {
+  const { answer, explanation, sourceText, issues, ...safe } = q;
+  return safe;
+}
+export function grade(q, selected) {
+  const a = [...new Set(selected || [])].sort(),
+    b = [...q.answer].sort();
+  return a.length > 0 && JSON.stringify(a) === JSON.stringify(b);
+}
+export function attempt(
+  store,
+  user,
+  q,
+  selected,
+  confidence = 'certain',
+  mode = 'practice',
+  mutationId = uid(),
+  options = {},
+) {
+  const id = user.id + ':' + mutationId;
+  const existing = store.get('attempts', id);
+  if (existing) return existing;
+  const date = day(store.now()),
+    exposure = store.get('exposures', user.id + ':' + q.id + ':' + date);
+  const independent = !exposure,
+    correct = grade(q, selected),
+    answered = !!selected?.length;
+  const previous = store
+    .all('attempts', user.id)
+    .filter((a) => a.questionId === q.id && a.independent && a.answered);
+  const result = {
+    id,
+    owner: user.id,
+    parent: q.id,
+    questionId: q.id,
+    question: q,
+    selected: [...new Set(selected || [])],
+    confidence,
+    mode,
+    correct,
+    answered,
+    independent,
+    first: independent && answered && previous.length === 0,
+    created: store.now(),
+    date,
+    duration: Math.min(Math.max(Number(options.duration) || 0, 0), 86400),
+  };
+  store.put('attempts', result);
+  if (answered) {
+    let r = store.get('reviews', user.id + ':' + q.id) || {
+      id: user.id + ':' + q.id,
+      owner: user.id,
+      parent: q.id,
+      stage: 0,
+      due: addDays(date, 1),
+      wrongCount: 0,
+      wrongActive: false,
+      uncertain: false,
+      archived: false,
+      passDates: [],
+      lastPromote: null,
+      lastFailure: null,
+    };
+    if (!correct) {
+      r.wrongCount++;
+      r.wrongActive = true;
+      r.archived = false;
+      r.passDates = [];
+    }
+    if (confidence !== 'certain') {
+      r.uncertain = true;
+      r.archived = false;
+    }
+    if (independent) {
+      if (!correct) {
+        r.stage = 0;
+        r.due = addDays(date, 1);
+        r.lastFailure = date;
+      } else if (confidence !== 'certain') {
+        r.due = addDays(date, 1);
+      } else {
+        if (previous.length && r.lastPromote !== date && r.lastFailure !== date) {
+          r.stage = Math.min(4, r.stage + 1);
+          r.lastPromote = date;
+        }
+        r.due = addDays(date, intervals[r.stage]);
+        r.uncertain = false;
+        r.passDates = [...new Set([...r.passDates, date])];
+        if (r.wrongActive && r.passDates.length >= 2) {
+          r.archived = true;
+          r.wrongActive = false;
+        }
+      }
+    }
+    r.lastAttempt = store.now();
+    store.put('reviews', r);
+  }
+  store.put('exposures', { id: user.id + ':' + q.id + ':' + date, owner: user.id, parent: q.id });
+  return result;
+}
+export function selectQuestions(store, user, input) {
+  const banks = (input.bankIds || []).filter(Boolean),
+    chapters = input.chapters || [],
+    types = input.types || ['single', 'multi', 'judge'];
+  let qs = store
+    .all('questions')
+    .filter(
+      (q) =>
+        available(store, user, q) &&
+        (!input.questionIds?.length || input.questionIds.includes(q.id)) &&
+        (!banks.length || banks.includes(q.parent)) &&
+        (!chapters.length || chapters.includes(q.chapter)) &&
+        types.includes(q.type),
+    );
+  if (input.filter === 'favorite') {
+    const ids = new Set(
+      store
+        .all('personal', user.id)
+        .filter((p) => p.favorite)
+        .map((p) => p.parent),
+    );
+    qs = qs.filter((q) => ids.has(q.id));
+  }
+  if (input.filter === 'new') {
+    const done = new Set(
+      store
+        .all('attempts', user.id)
+        .filter((a) => a.answered)
+        .map((a) => a.questionId),
+    );
+    qs = qs.filter((q) => !done.has(q.id));
+  }
+  if (['wrong', 'uncertain', 'due'].includes(input.filter)) {
+    const records = store
+      .all('reviews', user.id)
+      .filter((r) =>
+        input.filter === 'wrong'
+          ? r.wrongActive
+          : input.filter === 'uncertain'
+            ? r.uncertain
+            : r.due <= day(store.now()),
+      );
+    const ids = new Set(records.map((r) => r.parent));
+    qs = qs.filter((q) => ids.has(q.id));
+  }
+  if (input.random !== false) qs = shuffle(qs);
+  else qs.sort((a, b) => (a.order || 0) - (b.order || 0));
+  if (input.filter === 'due') {
+    const dates = new Map(store.all('reviews', user.id).map((r) => [r.parent, r.due]));
+    qs.sort((a, b) => String(dates.get(a.id)).localeCompare(String(dates.get(b.id))));
+  }
+  return qs;
+}
+export function shuffle(items) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+export function buildExam(store, user, input) {
+  const pool = selectQuestions(store, user, { ...input, filter: null, random: true });
+  const weights = {
+    single: Math.max(0, Number(input.counts?.single ?? 20)),
+    multi: Math.max(0, Number(input.counts?.multi ?? 5)),
+    judge: Math.max(0, Number(input.counts?.judge ?? 10)),
+  };
+  for (const t of Object.keys(weights)) {
+    if (input.types && !input.types.includes(t)) weights[t] = 0;
+    weights[t] = Math.floor(weights[t]);
+    if (!Number.isFinite(weights[t])) fail('题数或比例必须为有效数字');
+  }
+  const seconds = { single: 45, multi: 90, judge: 20 };
+  let counts = { ...weights };
+  const minutes = Math.min(300, Math.max(1, Number(input.minutes) || 30));
+  if (input.mode === 'time') {
+    const total = Object.values(weights).reduce((a, b) => a + b, 0);
+    if (!total) fail('至少选择一种题型');
+    const per = Object.keys(weights).reduce((sum, t) => sum + (weights[t] / total) * seconds[t], 0);
+    const n = Math.floor((minutes * 60 * 0.9) / per);
+    counts = { single: 0, multi: 0, judge: 0 };
+    let allocated = 0;
+    const remainders = [];
+    for (const t of Object.keys(weights)) {
+      const raw = (n * weights[t]) / total;
+      counts[t] = Math.floor(raw);
+      allocated += counts[t];
+      remainders.push([t, raw - counts[t]]);
+    }
+    remainders.sort((a, b) => b[1] - a[1]);
+    for (let i = 0; i < n - allocated; i++) counts[remainders[i % 3][0]]++;
+  }
+  if (Object.values(counts).reduce((a, b) => a + b, 0) > 300) fail('每次考试最多300题');
+  const chosen = [],
+    shortages = [];
+  for (const type of Object.keys(counts)) {
+    const items = pool.filter((q) => q.type === type),
+      required = counts[type];
+    if (items.length < required)
+      shortages.push({ type, required, available: items.length, missing: required - items.length });
+    else chosen.push(...items.slice(0, required));
+  }
+  if (shortages.length) return { ok: false, shortages, counts };
+  if (!chosen.length) fail('当前条件下没有可用题目');
+  const estimated = Object.keys(counts).reduce((sum, t) => sum + counts[t] * seconds[t], 0);
+  const suggested = Math.ceil(estimated / 60 / 0.9),
+    duration =
+      input.mode === 'time'
+        ? minutes
+        : Math.min(300, Math.max(1, Number(input.finalMinutes) || suggested));
+  const points = {
+    single: Math.max(1, Number(input.points?.single) || 2),
+    multi: Math.max(1, Number(input.points?.multi) || 6),
+    judge: Math.max(1, Number(input.points?.judge) || 3),
+  };
+  return {
+    ok: true,
+    questions: shuffle(chosen),
+    counts,
+    points,
+    total: chosen.length,
+    maxScore: chosen.reduce((s, q) => s + points[q.type], 0),
+    estimated,
+    suggested,
+    minutes: duration,
+  };
+}
