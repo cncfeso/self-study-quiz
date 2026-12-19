@@ -15,31 +15,35 @@ using System.Windows.Forms;
 using System.Drawing;
 using System.Web.Script.Serialization;
 using System.IO.Pipes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("自主刷题")]
-[assembly: System.Reflection.AssemblyDescription("自主刷题本地版启动器")]
+[assembly: System.Reflection.AssemblyDescription("自主刷题 Windows 桌面版")]
 [assembly: System.Reflection.AssemblyCompany("自主刷题")]
 [assembly: System.Reflection.AssemblyProduct("自主刷题")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
 
 internal static class Launcher {
   static string Root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
   static string Data, Identity, StatePath, PipeName, LogPath;
-  static bool Quiet, NoBrowser;
+  static bool Quiet, BackgroundMode;
   static FileStream Gate;
   static Process Node;
   static RuntimeState State;
-  static NotifyIcon Tray;
+  static Form Window;
+  static WebView2 View;
+  static bool AllowClose;
   static readonly object LogGate = new object();
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
-  static bool ShuttingDown;
+  static volatile bool ShuttingDown;
   sealed class RuntimeState { public int pid, port; public string node, server, identity, started; }
 
   [STAThread] static int Main(string[] args) {
     Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
     Data = Path.GetFullPath(Arg(args, "--data-dir") ?? Environment.GetEnvironmentVariable("QUIZ_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "自主刷题", "data")).TrimEnd(Path.DirectorySeparatorChar);
-    NoBrowser = args.Contains("--no-browser"); Quiet = args.Contains("--quiet") || NoBrowser;
+    BackgroundMode = args.Contains("--background"); Quiet = args.Contains("--quiet") || BackgroundMode;
     Identity = Sha(Data.ToLowerInvariant()); StatePath = Path.Combine(Data, "launcher.json"); PipeName = "quiz-site-" + Identity;
     try {
       Directory.CreateDirectory(Data); LogPath = Path.Combine(Data, "启动器日志.log");
@@ -47,30 +51,18 @@ internal static class Launcher {
       if (args.Contains("--status")) { State = LoadState(); return ValidState(State, true) ? 0 : 1; }
       try { Gate = new FileStream(Path.Combine(Data, ".launcher.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
       catch (IOException) {
-        var active = LoadState();
-        if (ValidState(active, true)) { if (!NoBrowser) OpenUrl(active.port); }
-        else if (!SendPipe("OPEN")) throw new Exception("网站正在启动中，请稍候再点击一次。若一直无法打开，请查看数据目录的启动器日志。");
+        if (!BackgroundMode && !SendPipe("OPEN")) throw new Exception("软件正在启动，请稍后再试。");
         return 0;
-      }
-      var import = Arg(args, "--import");
-      if (import != null) { ImportData(import); if (args.Contains("--import-only")) return 0; }
-      else if (!Quiet && !File.Exists(Path.Combine(Data, "quiz.sqlite"))) {
-        var choice = MessageBox.Show("欢迎使用自主刷题。\n\n是否导入旧便携版的数据？\n\n“是”：选择旧程序文件夹，复制题库、记录和 AI 设置。\n“否”：创建新的空白站点。\n\n导入不会删除或改动旧文件。", "自主刷题 · 首次启动", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-        if (choice == DialogResult.Cancel) return 0;
-        if (choice == DialogResult.Yes) using (var picker = new FolderBrowserDialog { Description = "选择旧便携版程序文件夹（里面有 data 文件夹），或直接选择旧 data 文件夹" }) {
-          if (picker.ShowDialog() != DialogResult.OK) return 0; ImportData(picker.SelectedPath);
-        }
       }
       RestrictPrivate(); State = LoadState();
       if (!ValidState(State, true)) StartServer();
-      if (!NoBrowser) OpenUrl(State.port);
-      CreateTray();
+      if (!BackgroundMode) CreateWindow(State.port);
       var pipe = new Thread(PipeLoop) { IsBackground = true }; pipe.Start();
-      Application.ApplicationExit += delegate { if (!ShuttingDown) StopOwned(); if (Tray != null) Tray.Dispose(); };
-      Application.Run(); return 0;
+      if (BackgroundMode) Application.Run(); else Application.Run(Window);
+      return 0;
     } catch (Exception ex) {
       Log(ex.ToString()); if (!Quiet) MessageBox.Show(ex.Message + "\n\n日志：" + LogPath, "自主刷题无法启动", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1;
-    } finally { if (Gate != null) Gate.Dispose(); }
+    } finally { if (Gate != null) { if (State != null && !args.Contains("--status") && !args.Contains("--stop")) StopOwned(); Gate.Dispose(); } }
   }
   static string Arg(string[] args, string key) { int n = Array.IndexOf(args, key); if (n < 0) return null; if (n + 1 >= args.Length || args[n+1].StartsWith("--")) throw new ArgumentException("缺少参数：" + key); return args[n+1]; }
   static string Sha(string value) { using (var s = SHA256.Create()) return BitConverter.ToString(s.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "").ToLowerInvariant(); }
@@ -103,11 +95,12 @@ internal static class Launcher {
     string node = Path.Combine(Root, ".runtime", "node.exe"), server = Path.Combine(Root, "server", "index.mjs");
     if (!File.Exists(node) || !File.Exists(server) || !File.Exists(Path.Combine(Root, "dist", "index.html"))) throw new Exception("程序文件不完整，请重新运行安装程序。");
     var old = LoadState();
-    if (OwnProcess(old)) throw new Exception("站点进程仍在运行，但没有响应。请先使用开始菜单的“停止自主刷题”后重试。");
+    if (OwnProcess(old)) throw new Exception("上一次运行还没有正常结束，请重启电脑后再试。");
     int preferred = RememberedPort();
     for (int offset = 0; offset < 100; offset++) {
       int port = 1024 + ((preferred - 1024 + offset) % (65535 - 1024)); if (!PortFree(port)) continue;
       var info = new ProcessStartInfo(node, Q(server)) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+      info.EnvironmentVariables["QUIZ_DESKTOP"] = "1";
       info.EnvironmentVariables["QUIZ_DATA_DIR"] = Data; info.EnvironmentVariables["QUIZ_PORT"] = port.ToString();
       Node = new Process { StartInfo = info };
       Node.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
@@ -118,7 +111,7 @@ internal static class Launcher {
       for (int n = 0; n < 80; n++) { if (Healthy(port)) { Log("已启动 http://127.0.0.1:" + port); return; } if (Node.HasExited) break; Thread.Sleep(150); }
       if (!Node.HasExited && OwnProcess(State)) { Node.Kill(); Node.WaitForExit(5000); }
       if (!PortFree(port)) continue;
-      throw new Exception("网站启动失败，请查看数据目录中的启动器日志。");
+      throw new Exception("应用启动失败，请查看数据目录中的启动器日志。");
     }
     throw new Exception("没有找到可用端口。请关闭不用的本地网站后重试。");
   }
@@ -130,16 +123,89 @@ internal static class Launcher {
       acl.AddAccessRule(new FileSystemAccessRule(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
     Directory.SetAccessControl(dir, acl);
   }
-  static void OpenUrl(int port) { Process.Start(new ProcessStartInfo("http://127.0.0.1:" + port + "/") { UseShellExecute = true }); }
-  static void CreateTray() {
-    var menu = new ContextMenuStrip();
-    menu.Items.Add("打开自主刷题", null, delegate { OpenUrl(State.port); });
-    menu.Items.Add("打开数据文件夹", null, delegate { Process.Start(new ProcessStartInfo(Data) { UseShellExecute = true }); });
-    menu.Items.Add("使用说明", null, delegate { Process.Start(new ProcessStartInfo(Path.Combine(Root, "使用说明.html")) { UseShellExecute = true }); });
-    menu.Items.Add(new ToolStripSeparator());
-    menu.Items.Add("停止网站并退出", null, delegate { StopOwned(); Application.Exit(); });
-    Tray = new NotifyIcon { Text = "自主刷题 · 127.0.0.1:" + State.port, Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ContextMenuStrip = menu, Visible = true };
-    Tray.DoubleClick += delegate { OpenUrl(State.port); };
+  static void CreateWindow(int port) {
+    var screen = Screen.PrimaryScreen.WorkingArea;
+    Window = new Form {
+      Text = "自主刷题", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
+      StartPosition = FormStartPosition.CenterScreen, AutoScaleMode = AutoScaleMode.Dpi,
+      Size = new Size(Math.Min(1280, screen.Width), Math.Min(884, screen.Height)),
+      MinimumSize = new Size(Math.Min(screen.Width, 640), Math.Min(screen.Height, 540)),
+      BackColor = Color.FromArgb(245,246,248)
+    };
+    var loading = new Label { Text = "正在打开自主刷题…", AutoSize=false, Dock=DockStyle.Fill,
+      TextAlign=ContentAlignment.MiddleCenter, Font = new Font("Microsoft YaHei UI",12) };
+    Window.Controls.Add(loading);
+    View = new WebView2 { Dock=DockStyle.Fill, DefaultBackgroundColor=Window.BackColor,
+      AllowExternalDrop=true, CreationProperties = new CoreWebView2CreationProperties {
+        UserDataFolder=Path.Combine(Path.GetDirectoryName(Data),"WebView2",Identity.Substring(0,16))
+      } };
+    Window.Controls.Add(View);
+    Window.Shown += async delegate {
+      try {
+        await View.EnsureCoreWebView2Async(null);
+        if(Window.IsDisposed) return;
+        var core = View.CoreWebView2;
+        string origin = "http://127.0.0.1:" + port;
+        core.Settings.AreDevToolsEnabled=false;
+        core.Settings.AreHostObjectsAllowed=false;
+        core.Settings.IsStatusBarEnabled=false;
+        core.Settings.IsPasswordAutosaveEnabled=false;
+        core.Settings.IsGeneralAutofillEnabled=false;
+        core.Settings.IsWebMessageEnabled=false;
+        core.Settings.IsSwipeNavigationEnabled=false;
+        core.NewWindowRequested += delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled=true; };
+        core.NavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e) {
+          if(!e.Uri.StartsWith(origin+"/",StringComparison.OrdinalIgnoreCase))e.Cancel=true;
+        };
+        core.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e) {
+          if(e.IsSuccess){ loading.Visible=false; View.BringToFront();View.Focus(); }
+          else if(!e.IsSuccess && e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled){
+            Log("页面载入错误 " + e.WebErrorStatus);
+          }
+        };
+        core.DownloadStarting += delegate(object sender, CoreWebView2DownloadStartingEventArgs e) {
+          if(!e.DownloadOperation.Uri.StartsWith(origin+"/api/v1/",StringComparison.OrdinalIgnoreCase)){e.Cancel=true;return;}
+          var deferral=e.GetDeferral();
+          Window.BeginInvoke(new Action(delegate {
+            try {
+              using (var dialog=new SaveFileDialog { FileName=Path.GetFileName(e.ResultFilePath), OverwritePrompt=true,
+                    Title="保存文件", RestoreDirectory=true, Filter="所有文件 (*.*)|*.*" }) {
+                if(dialog.ShowDialog(Window)==DialogResult.OK) e.ResultFilePath=dialog.FileName;
+                else e.Cancel=true;
+              }
+            } finally { deferral.Complete(); }
+          }));
+        };
+        core.Navigate(origin+"/");
+      } catch (Exception ex) {
+        if(Window.IsDisposed)return;
+        Log(ex.ToString());MessageBox.Show("无法启动桌面窗口。请重新运行安装程序，并确认 Microsoft Edge WebView2 运行时已安装。","自主刷题",MessageBoxButtons.OK,MessageBoxIcon.Error);
+        AllowClose=true; Window.Close();
+      }
+    };
+    bool checking=false;
+    Window.FormClosing += async delegate(object sender, FormClosingEventArgs e) {
+      if(AllowClose || e.CloseReason!=CloseReason.UserClosing || View.CoreWebView2==null)return;
+      e.Cancel=true; if(checking)return; checking=true;
+      string hint = "";
+      try {
+        string json=await View.CoreWebView2.ExecuteScriptAsync("document.querySelector('[role=dialog][data-unsaved]') ? '修改尚未保存，确定要退出吗？' : (document.body.dataset.closeWarning || '')");
+        hint=Json.Deserialize<string>(json);
+      } catch(Exception ex){Log(ex.Message);}
+      checking=false;
+      if(Window.IsDisposed)return;
+      if(!String.IsNullOrEmpty(hint) && MessageBox.Show(Window,hint,"退出自主刷题", MessageBoxButtons.OKCancel,
+        MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+      AllowClose=true; Window.BeginInvoke(new Action(Window.Close));
+    };
+    var handle=Window.Handle;
+  }
+  static void ActivateWindow() {
+    if(Window==null || Window.IsDisposed)return;
+    Window.BeginInvoke(new Action(delegate {
+      if(Window.WindowState==FormWindowState.Minimized) Window.WindowState=FormWindowState.Normal;
+      Window.Show();Window.Activate();View.Focus();
+    }));
   }
   static void PipeLoop() {
     while (!ShuttingDown) try {
@@ -149,8 +215,12 @@ internal static class Launcher {
       using (var server = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.None, 4096, 4096, security)) {
         server.WaitForConnection(); using (var read = new StreamReader(server, Encoding.UTF8, false, 1024, true)) {
           string command = read.ReadLine();
-          if (command == "STOP") { StopOwned(); Application.Exit(); return; }
-          if (command == "OPEN" && !NoBrowser && State != null) OpenUrl(State.port);
+          if (command == "STOP") {
+            if(Window!=null && !Window.IsDisposed) Window.BeginInvoke(new Action(delegate {AllowClose=true;Window.Close();}));
+            else Application.Exit();
+            return;
+          }
+          if (command == "OPEN") ActivateWindow();
         }
       }
     } catch (Exception e) { if (!ShuttingDown) { Log(e.Message); Thread.Sleep(300); } }
@@ -175,24 +245,5 @@ internal static class Launcher {
     if (!OwnProcess(State)) return false;
     if (SendPipe("STOP")) { for (int n = 0; n < 100; n++) { if (!OwnProcess(State)) return true; Thread.Sleep(150); } }
     if (OwnProcess(State)) using (var process = Process.GetProcessById(State.pid)) { process.Kill(); return process.WaitForExit(5000); } return true;
-  }
-  static void ImportData(string input) {
-    var targetDb = Path.Combine(Data, "quiz.sqlite"); if (File.Exists(targetDb)) throw new Exception("当前安装版已有数据。为避免覆盖，请使用网站内的题库或个人记录导入功能；整站迁移请先另存现有数据。");
-    string source = Path.GetFullPath(input); if (!File.Exists(Path.Combine(source, "quiz.sqlite"))) source = Path.Combine(source, "data");
-    if (!File.Exists(Path.Combine(source, "quiz.sqlite"))) throw new Exception("所选文件夹中找不到旧版数据库 quiz.sqlite。");
-    string temp = Path.Combine(Path.GetDirectoryName(Data), "migration-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temp);
-    string node = Path.Combine(Root, ".runtime", "node.exe"), script = Path.Combine(Root, "tools", "migrate-data.mjs");
-    var psi = new ProcessStartInfo(node, Q(script) + " " + Q(source) + " " + Q(temp)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
-    using (var process = Process.Start(psi)) { string error = process.StandardError.ReadToEnd(); process.StandardOutput.ReadToEnd(); process.WaitForExit(); if (process.ExitCode != 0) throw new Exception("迁移未完成，旧数据未改动。\n" + error); }
-    foreach (string path in Directory.GetFileSystemEntries(temp)) {
-      string dest = Path.Combine(Data, Path.GetFileName(path));
-      if (File.Exists(dest) || (Directory.Exists(dest) && Directory.GetFileSystemEntries(dest).Length != 0)) throw new Exception("目标目录中存在同名数据，迁移已停止。旧数据未改动，新副本暂存在：" + temp);
-    }
-    foreach (string path in Directory.GetFileSystemEntries(temp)) {
-      string name = Path.GetFileName(path), dest = Path.Combine(Data, name);
-      if (Directory.Exists(path)) { if (Directory.Exists(dest) && Directory.GetFileSystemEntries(dest).Length == 0) Directory.Delete(dest); Directory.Move(path, dest); }
-      else File.Move(path, dest);
-    }
-    Directory.Delete(temp); Log("已从便携版复制数据到安装版（未修改源目录）。");
   }
 }

@@ -1,28 +1,33 @@
-# 自主刷题 1.1.0
+# 自主刷题应用源码
 
-本地网站：DOCX/文字 PDF 题库导入与校对、刷题批阅、错题本、复习调度、计时考试、个人 AI 接入与解答保存。
+Windows 用户直接使用[安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.0/self-study-quiz-2.0.0-windows-setup.exe)。此目录用于开发界面和本机服务，桌面窗口和安装程序在 [installer-work](../installer-work/README.md)。
 
-## 开发运行
+## 开发
 
-使用 Node.js 24.16 或以上版本和 pnpm，在本目录运行：
+需要 Node.js 24.16 或更新版本与 pnpm。首次运行时在本目录执行以下命令。
 
 ```powershell
-pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-pnpm start
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd build
+pnpm.cmd test
+pnpm.cmd start
 ```
 
-默认地址为 http://127.0.0.1:3210。可设置 QUIZ_PORT 和 QUIZ_DATA_DIR 使用独立端口、数据目录。首次创建自己的管理员账号。
+开发服务默认只监听 `127.0.0.1:3210`，数据写入项目内被 Git 忽略的 `data`。可以设置 `QUIZ_PORT` 和 `QUIZ_DATA_DIR`。测试请使用独立的新目录，不要指向安装版的真实数据库。
 
-生产安装程序在上级“交付”目录。Windows 安装器源文件在上级 installer-work，按其 README 构建。打包只能包含程序文件，禁止携带 data、真实密钥或测试数据。
+修改前端时保持后端运行，在另一个终端执行 `pnpm.cmd dev`。Vite 会把 API 请求转发给本机 3210 端口。编译前端后重新运行服务可检查实际打包界面。
 
-## AI 解答保存
+## 目录与行为
 
-提交题目后向 AI 提问，每条回复可“保存到本题错题本”。保存只写个人本地数据，不发起新的 AI 请求。错题复习可展开历史解答；之后再做错时解析区自动显示。支持移除和撤销最近移除，题目版本变化会提示核对。
-
-数据按用户和稳定题目 ID 关联，位于个人记录 aiExplanations；个人导出、整站备份与安装版复制迁移包含它。普通个人接口只返回数量，主动展开才读取正文并标记看过答案；同日已看答案的重练不推进复习。每题最多 50 条有效解答，保存时保留最近 20 条移除历史。
+- `src/main.tsx` 负责登录、主导航和历史链接。练习入口为 `/`，原练习、统计和组卷链接会跳转到相应位置。
+- `src/Banks.tsx` 负责导入、校对、编辑与分享。只有校对 PDF 时才载入 PDF 阅读器。
+- `src/Learning.tsx` 负责练习范围、题量预览、组卷模板和继续作答。题量预览不创建答题记录。
+- `src/Study.tsx` 负责答题、保存、标记、交卷与解析，`src/Records.tsx` 负责错题本、历史和统计。
+- `server/app.mjs` 提供 API。选题、评分与间隔复习在 `server/domain.mjs`，本地数据由 `server/store.mjs` 管理。
+- 个人笔记和 AI 解答按用户和题目 ID 关联。解答的保存、移除与撤销不向第三方再发请求。主动提前查看已存解答会记录为看过答案。
 
 ## 验证
 
-tests/*.test.mjs 为隔离自动测试；AI 测试用注入适配器，不调用真实服务。隐藏 .qa 脚本只用于本机隔离验收，不进入运行包。实际服务商连接由用户在自己的 AI 设置中测试。
+`pnpm.cmd test` 使用临时数据库和合成样本。AI 测试通过本地适配器运行。另可执行 `pnpm.cmd exec tsc --noEmit --noUnusedLocals --noUnusedParameters` 检查未使用的引用。
+
+发布前请在空白环境和带旧记录的环境中检查导入、逐题与整组提交、断线重试、离开考试、错题重练、备份和数据保留。不要把个人账号、题库、密钥或测试样本打进发布包。

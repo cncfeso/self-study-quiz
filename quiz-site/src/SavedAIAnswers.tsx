@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookmarkCheck, ChevronDown, ChevronUp, RotateCcw, Trash2 } from 'lucide-react';
 import { api, formatDate } from './api';
 import { useApp } from './context';
@@ -124,6 +124,13 @@ export function SavedAIAnswers({
     }, '已恢复到本题的 AI 解答');
   }
 
+  if (
+    !error &&
+    !(metadata?.count ?? initialCount) &&
+    !metadata?.lastRemoved &&
+    !(hasRemoved && !metadata?.items)
+  )
+    return null;
   return (
     <section className="saved-ai-answers" aria-label="本题已保存的AI解答">
       <div className="saved-ai-toolbar">
@@ -145,12 +152,12 @@ export function SavedAIAnswers({
       </div>
       {!open && (
         <p className="saved-ai-hint small muted">
-          展开可查看之前存下的解答；提前查看会按看过答案记录。
+          作答前展开会记为已看答案，今天再做这道题不会推进复习。
         </p>
       )}
       {open && (
         <div className="saved-ai-content">
-          <p className="small muted">仅自己可见。保存解答不会改变成绩、笔记或错题归档状态。</p>
+          <p className="small muted">只有你能看到这些解答。</p>
           {loading && (
             <p className="small muted" role="status">
               正在读取已保存的解答…

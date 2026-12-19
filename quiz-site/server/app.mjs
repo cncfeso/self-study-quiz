@@ -353,7 +353,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   };
   app.get('/api/health', () => ({
     app: 'quiz-site',
-    version: '1.1.0',
+    version: '2.0.0',
     instance: hash(store.dir.toLowerCase()),
     setup: store.all('users').length === 0,
   }));
@@ -481,23 +481,28 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     return { ok: true };
   });
   app.get('/api/v1/banks', (req) => {
-    const u = auth(req),
-      qs = store.all('questions'),
-      attempts = store.all('attempts', u.id);
-    return store
-      .all('banks')
-      .filter((b) => b.owner === u.id || b.shared?.includes(u.id))
-      .map((b) => ({
+    const u = auth(req);
+    const banks = store.all('banks').filter((b) => b.owner === u.id || b.shared?.includes(u.id));
+    const summaries = new Map(
+      banks.map((bank) => [bank.id, { questions: [], learned: new Set() }]),
+    );
+    for (const q of store.all('questions')) summaries.get(q.parent)?.questions.push(q);
+    for (const a of store.all('attempts', u.id)) {
+      if (a.answered && a.independent) summaries.get(a.question.parent)?.learned.add(a.questionId);
+    }
+    return banks.map((b) => {
+      const { questions, learned } = summaries.get(b.id);
+      questions.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const usable = questions.filter((q) => q.status === 'confirmed');
+      return {
         ...b,
-        questionCount: qs.filter((q) => q.parent === b.id && q.status === 'confirmed').length,
-        chapters: [...new Set(qs.filter((q) => q.parent === b.id).map((q) => q.chapter))],
-        learned: new Set(
-          attempts
-            .filter((a) => a.question.parent === b.id && a.answered && a.independent)
-            .map((a) => a.questionId),
-        ).size,
+        questionCount: usable.length,
+        chapters: [...new Set(questions.map((q) => q.chapter))],
+        activeChapters: [...new Set(usable.map((q) => q.chapter))],
+        learned: learned.size,
         canEdit: b.owner === u.id,
-      }));
+      };
+    });
   });
   app.post('/api/v1/banks', (req) => {
     const u = auth(req),
@@ -690,7 +695,16 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     bankAccess(store, u, f.parent, true);
     return store.put('feedback', { ...f, resolved: true });
   });
-  app.get('/api/v1/imports', (req) => store.all('jobs', auth(req).id));
+  app.get('/api/v1/imports', (req) => {
+    const u = auth(req),
+      status = new Map();
+    for (const c of store.all('candidates', u.id)) {
+      const row = status.get(c.parent) || { pending: 0, ready: 0, published: 0, skipped: 0 };
+      row[c.published ? 'published' : c.skipped ? 'skipped' : c.reviewed ? 'ready' : 'pending']++;
+      status.set(c.parent, row);
+    }
+    return store.all('jobs', u.id).map((j) => ({ ...j, ...status.get(j.id) }));
+  });
   app.post('/api/v1/imports', async (req) => {
     const u = auth(req),
       part = await req.file();
@@ -918,6 +932,13 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     if (!m) fail('图片不存在或需要转换格式', 404);
     return reply.type(m.mime).send(readFileSync(path.join(store.dir, m.path)));
   });
+  // Return counts only. A preview must not expose answers or start an attempt.
+  app.post('/api/v1/practices/preview', (req) => {
+    const pool = selectQuestions(store, auth(req), { ...fields(req.body), random: false });
+    const counts = { single: 0, multi: 0, judge: 0 };
+    for (const q of pool) counts[q.type]++;
+    return { total: pool.length, counts };
+  });
   app.post('/api/v1/practices', (req, reply) => {
     const u = auth(req),
       b = fields(req.body),
@@ -931,6 +952,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
           id: uid(),
           owner: u.id,
           questions,
+          filter: ['new', 'favorite', 'wrong', 'uncertain', 'due'].includes(b.filter)
+            ? b.filter
+            : 'all',
           feedback: b.feedback === 'group' ? 'group' : 'each',
           results: {},
           drafts: {},
@@ -945,6 +969,16 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       id: p.id,
       total: p.questions.length,
       done: Object.keys(p.results).length,
+      answered: p.questions.filter((q) => (p.results[q.id] || p.drafts[q.id])?.selected?.length)
+        .length,
+      correct: Object.values(p.results).filter((r) => r.correct).length,
+      bankIds: [...new Set(p.questions.map((q) => q.parent))],
+      chapter: p.questions.every((q) => q.chapter === p.questions[0].chapter)
+        ? p.questions[0]?.chapter
+        : null,
+      filter: p.filter || 'all',
+      feedback: p.feedback,
+      updated: p.updated || p.created,
       status: p.status,
       created: p.created,
     })),
@@ -964,7 +998,10 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     if (!p.questions.some((q) => q.id === b.questionId)) fail('题目不在当前练习中');
     const old = p.drafts[b.questionId];
     if (!old || Number(b.revision) > old.revision) {
+      if (p.results[b.questionId]) return { saved: true, serverTime: store.now() };
+      p.updated = store.now();
       p.drafts[b.questionId] = {
+        marked: !!b.marked,
         selected: Array.isArray(b.selected) ? b.selected.slice(0, 20) : [],
         confidence: ['certain', 'uncertain', 'guess'].includes(b.confidence)
           ? b.confidence
@@ -998,6 +1035,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
           );
         }
       if (b.finish || Object.keys(p.results).length === p.questions.length) p.status = 'completed';
+      p.updated = store.now();
       store.put('practices', p);
       return publicPractice(p);
     });
@@ -1039,26 +1077,27 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   app.get('/api/v1/reviews', (req) => {
     const u = auth(req),
       records = store.all('reviews', u.id);
+    const byQuestion = new Map();
+    for (const attempt of store.all('attempts', u.id)) {
+      const recent = byQuestion.get(attempt.questionId) || [];
+      if (recent.length < 10) recent.push(attempt);
+      byQuestion.set(attempt.questionId, recent);
+    }
     return records.map((r) => {
-      const q =
-        store.get('questions', r.parent) ||
-        store.all('attempts', u.id).find((a) => a.questionId === r.parent)?.question;
+      const q = store.get('questions', r.parent) || byQuestion.get(r.parent)?.[0]?.question;
       return {
         ...r,
         question: q ? safeQuestion(q) : null,
         paused: !q || !available(store, u, q),
         personal: personalSummary(store.get('personal', u.id + ':' + r.parent)),
-        history: store
-          .all('attempts', u.id)
-          .filter((a) => a.questionId === r.parent)
-          .slice(0, 10)
-          .map((a) => ({
-            id: a.id,
-            correct: a.correct,
-            confidence: a.confidence,
-            created: a.created,
-            independent: a.independent,
-          })),
+        history: (byQuestion.get(r.parent) || []).map((a) => ({
+          id: a.id,
+          answered: a.answered,
+          correct: a.correct,
+          confidence: a.confidence,
+          created: a.created,
+          independent: a.independent,
+        })),
       };
     });
   });
@@ -1071,7 +1110,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     return store.put('reviews', {
       ...r,
       archived: b.archived ?? r.archived,
-      wrongActive: b.archived ? false : r.wrongActive,
+      wrongActive: b.archived ? false : r.wrongActive || (r.archived && r.wrongCount > 0),
     });
   });
   app.get('/api/v1/stats', (req) => {
@@ -1079,7 +1118,10 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       as = store.all('attempts', u.id),
       first = as.filter((a) => a.first && a.answered),
       review = as.filter((a) => a.independent && a.answered && !a.first),
-      qs = store.all('questions').filter((q) => available(store, u, q)),
+      qs = store
+        .all('questions')
+        .filter((q) => available(store, u, q))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
       learned = new Set(as.filter((a) => a.independent && a.answered).map((a) => a.questionId)),
       rs = store.all('reviews', u.id),
       active = rs.filter((r) => {
@@ -1088,6 +1130,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       }),
       today = day(store.now()),
       exams = store.all('exams', u.id),
+      currentExam = exams.find((e) => e.status === 'active' && e.deadline > store.now()),
       chapters = [...new Set(qs.map((q) => q.chapter))].map((c) => {
         const items = first.filter((a) => a.question.chapter === c);
         return {
@@ -1114,6 +1157,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       days: new Set(as.filter((a) => a.answered).map((a) => a.date)).size,
       chapters,
       exams: exams.length,
+      activeExam: currentExam
+        ? { id: currentExam.id, name: currentExam.name, deadline: currentExam.deadline }
+        : null,
     };
   });
   app.post('/api/v1/exams/preview', (req) => {
@@ -1161,6 +1207,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       start: e.start,
       deadline: e.deadline,
       total: e.total,
+      answered: Object.values(e.answers || {}).filter((d) => d.selected?.length).length,
       score: e.score,
       maxScore: e.maxScore,
       submitted: e.submitted,

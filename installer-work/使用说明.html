@@ -1,1 +1,57 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>自主刷题 · 安装版使用说明</title><style>body{font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif;color:#1e2d29;background:#f6f7f5;margin:40px auto;padding:0 24px;max-width:760px}h1,h2{color:#166b5b}code{background:#e7f2ed;padding:3px 6px;overflow-wrap:anywhere}li{margin:8px 0}</style><h1>自主刷题 · 本地版</h1><p>安装完成后，双击桌面或开始菜单中的“自主刷题”。网站会在后台启动，并自动打开默认浏览器。端口被其他程序占用时会自动选择可用端口，下次启动记住该地址。</p><h2>第一次使用</h2><ol><li>旧便携版用户可在首次启动提示中选择“是”，再选择旧程序文件夹或旧 data 文件夹。程序复制题库、记录及本机加密密钥，源目录不改动；迁移后使用原账号重新登录，局域网共享默认关闭。</li><li>新用户选择“否”，在浏览器中创建管理员账号。上传 DOCX 或可提取文字的 PDF，经校对确认后入库。</li><li>进入刷题、错题复习或模拟考试。AI 设置由每个用户单独配置，核心学习功能不依赖 AI。</li></ol><h2>保存 AI 解答</h2><p>答题后向 AI 提问，再点击“保存到错题本”。同一题下次做错或进入错题复习时可以直接查看已保存的解答，并可移除。解答属于当前用户，其他同学看不到。</p><h2>停止与再次打开</h2><p>关闭浏览器页面后，网站仍在后台运行。可双击托盘中的自主刷题图标再次打开；退出时右键托盘图标，选择“停止网站并退出”，或使用开始菜单中的“停止自主刷题”。安装版不会自动开机启动。</p><h2>数据与升级</h2><p>个人数据保存在 <code>%LOCALAPPDATA%\自主刷题\data</code>，和程序文件分开。升级和卸载保留数据，重新安装后可继续使用。建议在设置页定期导出整站备份；站点备份不含本机密钥，AI 密钥可能需要重新填写。</p><p>请不要在程序运行时手动移动数据目录。需要发给朋友时发送安装程序，朋友会得到独立空白站点。需要共享同一题库时，由管理员在设置中主动启用局域网 HTTPS，使用邀请注册；朋友电脑需要按设置页说明信任该站点证书。</p><h2>打不开时</h2><p>先从开始菜单停止网站，再重新打开。若仍失败，查看数据文件夹中的“启动器日志.log”。请完整保留安装目录，避免安全软件隔离内置 <code>.runtime/node.exe</code>。本程序支持 Windows 10/11 64 位，尚未进行代码签名，安装时可能显示未知发布者。</p></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自主刷题 2.0 · 使用说明</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.85 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:#fff;color:#17243e;max-width:800px;margin:auto;padding:38px 24px 64px}
+header{border-bottom:1px solid #dde3ee;padding-bottom:18px}
+h1,h2{line-height:1.35;letter-spacing:.01em}h1{font-size:29px;margin:8px 0 20px}h2{margin:34px 0 12px;font-size:21px}
+p,ol{margin:8px 0}ol{padding-left:24px}li{margin:8px 0}li::marker,strong,a{color:#234fca}
+nav{display:flex;flex-wrap:wrap;gap:6px 22px}a{text-underline-offset:4px}
+small{color:#53617c}kbd,code,pre{background:#f2f5fa;color:#173366;border-radius:5px;padding:3px 7px;font:inherit;overflow-wrap:anywhere}pre{white-space:pre-wrap;padding:16px}details{margin:16px 0}summary{cursor:pointer;color:#234fca}a:focus-visible,summary:focus-visible{outline:2px solid #2451cb;outline-offset:4px}
+@media print{body{padding:0;font-size:12pt}nav{display:none}h2{break-after:avoid}}
+</style>
+</head>
+<body>
+<header>
+<small>自主刷题 · Windows 桌面版 2.0</small>
+<h1>使用说明</h1>
+<nav aria-label="目录"><a href="#start">第一次练习</a><a href="#continue">继续答题</a><a href="#review">复习与考试</a><a href="#ai">AI 讲解</a><a href="#data">备份和升级</a><a href="#help">常见问题</a></nav>
+</header>
+<main>
+<h2 id="start">第一次练习</h2>
+<ol>
+<li>从桌面或开始菜单打开「自主刷题」。首次使用请创建本机账号，第一个账号可以管理成员和备份。覆盖安装后用原账号登录。</li>
+<li>在「练习」中点<strong>选择文件</strong>，也可以拖入 DOCX 或文字型 PDF，单个文件最大 20 MB。无文档时可手动建题库。以后从「题库 → 添加题库」补充新文档。</li>
+<li>对照原文检查题干、选项、答案和配图。确认无误再点<strong>入库</strong>。文档较长时，可抽查后批量确认无异常提示的题目。暂存的题目可以在「题库」继续校对。</li>
+<li>选择章节、练习范围和题数，点<strong>开始练习</strong>。如需按原顺序出题或整组提交，请展开「更多选项」。</li>
+</ol>
+<details><summary>文档怎么排版？</summary><p>题号放在行首，选项分行，答案放在括号里。多选题需选中全部正确选项。图片扫描件请先转成可复制的文字，复杂表格和公式需要人工核对。</p><pre>第一章 常识
+单项选择题
+1. 一年有多少个月？（B）
+A. 10 个月
+B. 12 个月
+
+判断题
+2. 一小时有 60 分钟。（√）</pre></details>
+<h2 id="continue">继续答题</h2>
+<p>点击选项或按 <kbd>A</kbd>、<kbd>B</kbd> 等字母键选择，也可以用数字键。按 <kbd>←</kbd> <kbd>→</kbd> 切换题目。用「标记」提醒自己回看，答题卡会显示标记和每题进度。</p>
+<p>中途点「保存退出」，下次打开就能<strong>继续练习</strong>。有多组未完成时，在「学习记录 → 未完成」里选。提交后，在记录中查看答案、解析和报告。</p>
+<h2 id="review">复习与考试</h2>
+<p>「错题本」可以按章节、题型或关键词筛选，再练当前列表中的题。要补做没答的题，切到「未答」。已归档的题可在「已归档」恢复。收藏的题目可以从「练习 → 我的收藏」重新练。</p>
+<p>在「模拟考试」按题数或时间组卷，确认开考后开始计时。<strong>离开考试或关闭窗口不会暂停计时。</strong>到时按主机在截止前收到的答案结算。若主机已经关闭，再打开时会按原截止时间结算。</p>
+<h2 id="ai">AI 讲解</h2>
+<p>练习和考试无需配置 AI。需要讲解时，在右上角账号 → AI 讲解中填写服务商的 HTTPS 基础地址、模型名称和 API Key，保存后测试连接。</p>
+<p>提交后展开本题的「AI 讲解」，主动提问时会向你选的服务商发送题目文字、选项、作答和对话，可能产生费用。可以把有用的解答保存在本题下，之后直接重看。解答仅供参考，不改变标准答案。</p>
+<h2 id="data">备份和升级</h2>
+<p>打开右上角账号 → 数据备份。管理员点「创建整站备份」后，再点下方的备份记录把文件保存到其他位置。恢复整站会替换现有数据。跨电脑恢复后需重新填写 AI 密钥。个人记录和题库可分开导出。</p>
+<p>数据目录为 <code>%LOCALAPPDATA%\自主刷题\data</code>。升级前建议先备份，关闭软件后再安装。使用 Windows 的「已安装的应用」卸载时会保留数据，重新安装后可继续使用。</p>
+<h2 id="help">常见问题</h2>
+<details><summary>如何和同学共用一个题库？</summary><p>局域网共享默认关闭。管理员可在设置中创建邀请口令、开启局域网 HTTPS，并按设置页提示核对和信任证书。请只在可信网络中使用。主机需要保持软件打开，关闭窗口会同时停止共享。</p></details>
+<details><summary>如果软件打不开怎么办？</summary><p>请先关闭旧窗口再重新启动。若运行时缺失，请联网重装以便安装 Microsoft Edge WebView2。启动日志在数据目录中的「启动器日志.log」。请勿向他人发送密钥或完整数据目录。</p></details>
+</main>
+</body>
+</html>

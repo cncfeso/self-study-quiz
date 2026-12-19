@@ -183,7 +183,7 @@ export function selectQuestions(store, user, input) {
         input.filter === 'wrong'
           ? r.wrongActive
           : input.filter === 'uncertain'
-            ? r.uncertain
+            ? r.uncertain && !r.archived
             : r.due <= day(store.now()),
       );
     const ids = new Set(records.map((r) => r.parent));

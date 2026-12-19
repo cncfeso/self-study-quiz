@@ -1,11 +1,11 @@
-#ifndef PayloadDir
+﻿#ifndef PayloadDir
   #error PayloadDir required
 #endif
 #ifndef BuildOutput
   #define BuildOutput "..\交付"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef TestMode
   #define TestMode 0
@@ -24,7 +24,7 @@ AppName={#ProductName}
 AppVersion={#AppVersion}
 AppVerName={#ProductName} {#AppVersion}
 AppPublisher=自主刷题
-DefaultDirName={localappdata}\Programs\自主刷题
+DefaultDirName={localappdata}\Programs\{#ProductName}
 DefaultGroupName={#ProductName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -36,7 +36,7 @@ WizardSizePercent=110
 ShowLanguageDialog=no
 OutputDir={#BuildOutput}
 OutputBaseFilename=自主刷题-{#AppVersion}-Windows-安装程序
-Compression=lzma2/normal
+Compression=lzma2/fast
 SolidCompression=yes
 UninstallDisplayIcon={app}\自主刷题.exe
 UninstallDisplayName={#ProductName}
@@ -48,7 +48,7 @@ RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 VersionInfoVersion={#AppVersion}.0
-VersionInfoDescription=自主刷题本地版安装程序
+VersionInfoDescription=自主刷题桌面版安装程序
 VersionInfoProductName=自主刷题
 ChangesAssociations=no
 
@@ -58,12 +58,18 @@ Name: "chinesesimp"; MessagesFile: "ChineseSimplified.isl"
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："
 
+[InstallDelete]
+Type: files; Name: "{app}\tools\migrate-data.mjs"
+Type: files; Name: "{group}\停止自主刷题.lnk"
+Type: files; Name: "{app}\dist\assets\index-*.js"; Check: ExistingInstallation
+Type: files; Name: "{app}\dist\assets\index-*.css"; Check: ExistingInstallation
+
 [Files]
-Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,*.pid"
+Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
+Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,*.pid,*.map,*.d.ts,*.d.mts,*.d.cts,\node_modules\.bin\*,\node_modules\.pnpm\*,.modules.yaml,.package-map.json,.pnpm-workspace-state-v1.json,\node_modules\lucide-react\dist\*"
 
 [Icons]
 Name: "{group}\自主刷题"; Filename: "{app}\自主刷题.exe"; WorkingDir: "{app}"
-Name: "{group}\停止自主刷题"; Filename: "{app}\自主刷题.exe"; Parameters: "--stop --quiet"; WorkingDir: "{app}"
 Name: "{group}\使用说明"; Filename: "{app}\使用说明.html"
 Name: "{group}\卸载自主刷题"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\自主刷题.exe"; Tasks: desktopicon; WorkingDir: "{app}"
@@ -72,6 +78,11 @@ Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\自主刷题.exe"; Tasks:
 Filename: "{app}\自主刷题.exe"; Description: "打开自主刷题"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function ExistingInstallation(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\自主刷题.exe')) and FileExists(ExpandConstant('{app}\server\index.mjs'));
+end;
+
 function StopInstalledApp(): Boolean;
 var ExitCode: Integer; Launcher, Params, DataOverride: String;
 begin
@@ -87,16 +98,32 @@ begin
   else Result := ExitCode = 0;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function HasWebView2(): Boolean;
+var Value, Key: String;
 begin
+  Key := 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  Result := (RegQueryStringValue(HKLM32, Key, 'pv', Value) and (Value <> '') and (Value <> '0.0.0.0')) or
+            (RegQueryStringValue(HKCU, Key, 'pv', Value) and (Value <> '') and (Value <> '0.0.0.0'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var ExitCode: Integer;
+begin
+  if not HasWebView2() then begin
+    ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or not HasWebView2() then begin
+      Result := '需要 Microsoft Edge WebView2 运行时。请连接网络重试，或安装该运行时后再启动本安装程序。';
+      exit;
+    end;
+  end;
   Result := '';
-  if not StopInstalledApp() then Result := '无法停止已安装的网站。请从托盘菜单选择“停止网站并退出”，然后重试。';
+  if not StopInstalledApp() then Result := '请关闭自主刷题窗口并重试。';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
   Result := StopInstalledApp();
-  if not Result then SuppressibleMsgBox('网站仍在运行。请先从托盘菜单停止网站后重试。', mbError, MB_OK, IDOK);
+  if not Result then SuppressibleMsgBox('请关闭自主刷题后重试。', mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

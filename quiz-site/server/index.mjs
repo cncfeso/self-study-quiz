@@ -104,7 +104,6 @@ service.network = {
 };
 const app = await createApp(service, { dist });
 await app.listen({ port, host: '127.0.0.1' });
-writeFileSync(path.join(store.dir, 'server.pid'), String(process.pid));
 console.log(`自主刷题已启动：http://127.0.0.1:${port}`);
 service.queue();
 service.expire();
@@ -131,7 +130,9 @@ async function close() {
 }
 process.once('SIGINT', close);
 process.once('SIGTERM', close);
-// The Windows tray launcher owns this stdin pipe; there is no web shutdown API.
-createInterface({ input: process.stdin }).on('line', (line) => {
+// The desktop process owns this pipe. A broken pipe also ends its local service.
+const control = createInterface({ input: process.stdin });
+if (process.env.QUIZ_DESKTOP === '1') control.once('close', close);
+control.on('line', (line) => {
   if (line.trim() === 'quiz:shutdown') void close();
 });
