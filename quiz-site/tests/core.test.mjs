@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { Store, uid, hash } from '../server/store.mjs';
-import { createServices, createApp } from '../server/app.mjs';
+import { uid, hash } from '../server/store.mjs';
+import { temporaryStore, temporaryApp } from './fixtures.mjs';
 import { attempt, grade, day, selectQuestions, buildExam } from '../server/domain.mjs';
 import { extract } from '../server/importer.mjs';
 import { callAI } from '../server/ai.mjs';
@@ -26,7 +24,6 @@ const question = (extra = {}) => ({
   version: 1,
   ...extra,
 });
-const storeFor = (clock) => new Store(mkdtempSync(path.join(os.tmpdir(), 'quiz-v1-')), clock);
 test('单选、多选、判断：稳定选项ID与全对计分', () => {
   const q = question();
   assert.equal(grade(q, ['A']), true);
@@ -36,9 +33,9 @@ test('单选、多选、判断：稳定选项ID与全对计分', () => {
   assert.equal(grade({ ...q, type: 'multi', answer: ['A', 'B'] }, ['A']), false);
   assert.equal(grade({ ...q, type: 'judge', answer: ['false'] }, ['false']), true);
 });
-test('UTC+8、重复提交、错题回退、猜对、跨日归档和暂停', () => {
+test('UTC+8、重复提交、错题回退、猜对、跨日归档和暂停', (t) => {
   let now = Date.parse('2026-10-22T15:59:59Z');
-  const s = storeFor(() => now),
+  const s = temporaryStore(t, () => now),
     u = { id: 'u' },
     q = question();
   s.put('banks', { id: 'b', owner: 'u' });
@@ -69,10 +66,9 @@ test('UTC+8、重复提交、错题回退、猜对、跨日归档和暂停', () 
   assert.equal(r.stage, 2);
   s.put('banks', { id: 'b', owner: 'u', archived: true });
   assert.equal(selectQuestions(s, u, {}).length, 0);
-  s.db.close();
 });
-test('按时长/题量组卷、题型排除与数量不足明示', () => {
-  const s = storeFor(),
+test('按时长/题量组卷、题型排除与数量不足明示', (t) => {
+  const s = temporaryStore(t),
     u = { id: 'u' };
   s.put('banks', { id: 'b', owner: 'u' });
   for (let i = 0; i < 40; i++) s.put('questions', question());
@@ -91,7 +87,6 @@ test('按时长/题量组卷、题型排除与数量不足明示', () => {
   assert.equal(missing.shortages[0].missing, 1);
   const q = s.all('questions')[0];
   assert.equal(selectQuestions(s, u, { questionIds: [q.id] }).length, 1);
-  s.db.close();
 });
 async function fixtureDocx() {
   const zip = new JSZip();
@@ -162,10 +157,9 @@ test('AI拒绝回环、私网、云元数据与非HTTPS地址', async () => {
 });
 test('完整API流程：权限、导入校对、快照、复习、考试、AI隔离、备份恢复', async (t) => {
   let now = Date.parse('2026-10-23T02:00:00Z');
-  const store = storeFor(() => now),
-    service = createServices(store),
-    calls = [];
-  const app = await createApp(service, {
+  const calls = [];
+  const { store, app } = await temporaryApp(t, {
+    clock: () => now,
     aiCall: async (p, key, messages) => {
       calls.push({ owner: p.owner, key, messages });
       return { text: '测试适配器：解析成功', usage: { total_tokens: 9 } };
@@ -485,7 +479,4 @@ test('完整API流程：权限、导入校对、快照、复习、考试、AI隔
     assert.ok(store.get('exams', exam));
     await request('GET', '/api/v1/banks', undefined, admin, 401);
   });
-  await app.close();
-  for (const w of service.workers.values()) await w.terminate();
-  store.db.close();
 });

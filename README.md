@@ -2,9 +2,11 @@
 
 把自己的 Word 和 PDF 复习资料整理成题库，在电脑上练习、批阅、复习错题或做计时模拟考试。
 
-**[下载 Windows 版 2.0.0 安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.0/self-study-quiz-2.0.0-windows-setup.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.0.0)
+**[下载 Windows 版 2.0.1 安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.1/self-study-quiz-2.0.1-windows-setup.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.0.1)
 
-适用于 Windows 10 / 11 x64。运行安装程序后，从桌面或开始菜单打开「自主刷题」。应用使用独立窗口，关闭窗口即可退出。安装程序尚未进行代码签名，Windows 可能显示未知发布者。缺少 Microsoft Edge WebView2 运行时的电脑在首次安装时需要联网。无需另装 Node.js。
+适用于 Windows 10 / 11 x64。运行安装程序后，从桌面或开始菜单打开「自主刷题」。应用使用独立窗口，关闭窗口即可退出。缺少 Microsoft Edge WebView2 运行时的电脑在首次安装时需要联网。无需另装 Node.js。
+
+安装程序、主程序和卸载程序均使用 `cncfeso` 自签名证书。Windows 仍可能提示“未知发布者”。请从本项目的发布页下载并核对 SHA-256，无需更改系统的证书信任设置。
 
 ![导入题库后，可以直接选择章节、范围和题数并开始练习](docs/practice.png)
 

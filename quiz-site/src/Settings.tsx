@@ -1,3 +1,4 @@
+import { version } from '../package.json';
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -316,7 +317,7 @@ export function SettingsPage() {
             {user.role === 'admin' && ['network', 'members', 'data'].includes(panel) && (
               <AdminSettings panel={panel} />
             )}
-            <p className="muted small version">自主刷题　2.0.0</p>
+            <p className="muted small version">自主刷题　{version}　·　cncfeso</p>
           </div>
         </div>
       </div>

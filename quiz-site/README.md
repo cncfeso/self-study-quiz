@@ -1,6 +1,6 @@
 # 自主刷题应用源码
 
-Windows 用户直接使用[安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.0/self-study-quiz-2.0.0-windows-setup.exe)。此目录用于开发界面和本机服务，桌面窗口和安装程序在 [installer-work](../installer-work/README.md)。
+Windows 用户直接使用[安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.1/self-study-quiz-2.0.1-windows-setup.exe)。此目录用于开发界面和本机服务，桌面窗口和安装程序在 [installer-work](../installer-work/README.md)。
 
 ## 开发
 
@@ -29,5 +29,9 @@ pnpm.cmd start
 ## 验证
 
 `pnpm.cmd test` 使用临时数据库和合成样本。AI 测试通过本地适配器运行。另可执行 `pnpm.cmd exec tsc --noEmit --noUnusedLocals --noUnusedParameters` 检查未使用的引用。
+
+`pnpm.cmd bench` 在独立临时目录创建 3,000 道题、5,000 条作答和 60 场历史考试，测量题量预览、完整统计、到期检查和 300 道题整组批阅的耗时。输出为 5 轮的中位数和每轮毫秒数，不含网络传输或界面绘制。测试与基准使用合成数据，完成后自动关闭并移除临时数据库。
+
+首次打开旧库时，SQLite 会为题目目录、历史作答和未完成记录补建索引，保留原有记录和备份格式。首页只查未完成任务和当日概览。错题本合并读取最近作答和未答题，完整统计在进入统计页时计算。
 
 发布前请在空白环境和带旧记录的环境中检查导入、逐题与整组提交、断线重试、离开考试、错题重练、备份和数据保留。不要把个人账号、题库、密钥或测试样本打进发布包。

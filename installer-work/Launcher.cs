@@ -20,10 +20,10 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("自主刷题")]
 [assembly: System.Reflection.AssemblyDescription("自主刷题 Windows 桌面版")]
-[assembly: System.Reflection.AssemblyCompany("自主刷题")]
+[assembly: System.Reflection.AssemblyCompany("cncfeso")]
 [assembly: System.Reflection.AssemblyProduct("自主刷题")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
 
 internal static class Launcher {
   static string Root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);

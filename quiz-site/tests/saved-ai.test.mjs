@@ -1,32 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { Store, uid } from '../server/store.mjs';
-import { createServices, createApp } from '../server/app.mjs';
+import { uid } from '../server/store.mjs';
+import { temporaryApp } from './fixtures.mjs';
 import { attempt, day } from '../server/domain.mjs';
 
 // All records and credentials below are synthetic and live in a fresh temporary directory.
 test('AI解答保存：权限、复习曝光、版本、移除撤销与个人备份', async (t) => {
   let now = Date.parse('2026-10-23T02:00:00Z');
-  const temporary = mkdtempSync(path.join(os.tmpdir(), 'quiz-saved-ai-test-'));
-  const store = new Store(temporary, () => now);
-  const service = createServices(store);
   let aiCalls = 0;
-  const app = await createApp(service, {
+  const { store, app } = await temporaryApp(t, {
+    clock: () => now,
     aiCall: async () => {
       aiCalls++;
       return { text: '合成测试解答：额定电压应符合规定，不能任意选择。', usage: {} };
     },
-  });
-  t.after(async () => {
-    await app.close();
-    for (const worker of service.workers.values()) await worker.terminate();
-    store.db.close();
-    assert.ok(path.resolve(temporary).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    assert.ok(path.basename(temporary).startsWith('quiz-saved-ai-test-'));
-    rmSync(temporary, { recursive: true, force: true });
   });
   const request = async (method, url, body, cookie = '', expected = 200) => {
     const response = await app.inject({

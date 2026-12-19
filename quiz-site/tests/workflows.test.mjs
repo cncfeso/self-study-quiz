@@ -1,20 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { Store, uid } from '../server/store.mjs';
-import { createServices, createApp } from '../server/app.mjs';
+import { attempt, day } from '../server/domain.mjs';
+import { uid } from '../server/store.mjs';
+import { temporaryApp } from './fixtures.mjs';
 
 async function fixture(t) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'quiz-flow-'));
-  const db = new Store(dir);
-  const app = await createApp(createServices(db));
-  t.after(async () => {
-    await app.close();
-    db.db.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+  const { store: db, app } = await temporaryApp(t);
   let cookie = '';
   async function req(url, payload, method = payload ? 'POST' : 'GET') {
     const r = await app.inject({
@@ -171,4 +162,239 @@ test('题库章节沿用文档顺序，编辑题目或停用某章不改变其�
   assert.deepEqual(bank.chapters, ['导言', '算术', '判断', '第三章', '第四章']);
   assert.deepEqual(bank.activeChapters, ['导言', '算术', '判断', '第三章']);
   assert.equal(bank.questionCount, 5);
+});
+
+test('恢复旧库后重建索引，同一题的首次独立作答按账号判定，跳过不占用次数', async (t) => {
+  const {
+    db,
+    req,
+    bank,
+    user,
+    questions: [a, b, c],
+  } = await fixture(t);
+  const date = day(db.now() - 86400000);
+  const legacy = {
+    owner: user.id,
+    questionId: a.id,
+    question: a,
+    independent: true,
+    answered: true,
+    date,
+  };
+  // Imported attempts may have a questionId but no top-level parent.
+  const old = db.put('attempts', legacy);
+  db.put('attempts', { ...legacy, questionId: b.id, question: b, answered: false });
+  db.put('attempts', { ...legacy, questionId: c.id, question: c, owner: uid() });
+  db.put('attempts', { ...legacy, questionId: c.id, question: c, independent: false });
+  assert.equal(db.hasIndependentAnswer(user.id, a.id), true);
+  db.db.exec(
+    'DROP INDEX attempts_independent; DROP INDEX attempts_by_day; DROP INDEX question_catalog',
+  );
+  db.db.close();
+  db.open();
+  assert.equal(db.db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  assert.deepEqual(db.get('attempts', old.id), old);
+  assert.equal((await req('/banks'))[0].learned, 1);
+  assert.equal((await req('/practices/preview', { filter: 'new' })).total, 1);
+  assert.equal(attempt(db, user, a, ['A']).first, false);
+  assert.equal(attempt(db, user, b, ['A']).first, true);
+  assert.equal(attempt(db, user, c, ['A']).first, true);
+  assert.equal(db.learnedCounts(user.id).get(bank.id), 3);
+  assert.equal((await req('/stats?today=1')).todayDone, 3);
+});
+
+test('首页只返回自己的未完成内容，批阅和今日统计不反复读取完整历史', async (t) => {
+  const { db, req, user, questions } = await fixture(t);
+  const id = await req('/practices', { feedback: 'group', random: false, count: 3 });
+  const url = '/practices/' + id;
+  for (const q of questions.slice(0, 2)) {
+    await req(url + '/draft', { questionId: q.id, selected: ['A'], revision: 1 }, 'PUT');
+  }
+  const other = uid();
+  db.put('practices', { ...db.get('practices', id), id: uid(), owner: other });
+  db.put('attempts', {
+    owner: other,
+    questionId: questions[0].id,
+    answered: true,
+    date: day(db.now()),
+  });
+  const all = db.all.bind(db);
+  db.all = (kind, ...args) => {
+    assert(
+      !['practices', 'exams', 'attempts', 'questions'].includes(kind),
+      'unexpected history scan: ' + kind,
+    );
+    return all(kind, ...args);
+  };
+  assert.deepEqual(
+    (await req('/practices?active=1')).map((p) => p.id),
+    [id],
+  );
+  const result = await req(url + '/submit', { finish: true });
+  assert.equal(result.status, 'completed');
+  await req(url + '/submit', { finish: true });
+  assert.deepEqual(await req('/practices?active=1'), []);
+  const today = await req('/stats?today=1');
+  assert.equal(today.todayDone, 2);
+  assert.equal(today.chapters, undefined);
+  db.all = all;
+  assert.equal(db.all('attempts', user.id).length, 3);
+  assert.equal((await req('/practices')).length, 1);
+  const stats = await req('/stats');
+  for (const key of Object.keys(today)) assert.deepEqual(today[key], stats[key]);
+  const tomorrow = db.now() + 86400000;
+  db.clock = () => tomorrow;
+  assert.equal((await req('/stats?today=1')).todayDone, 0);
+});
+
+test('考试到达截止时间才交卷，多次刷新只批阅一次，历史记录可回看', async (t) => {
+  const { db, req, user } = await fixture(t);
+  const input = { mode: 'count', counts: { single: 2, multi: 0, judge: 0 }, mutationId: uid() };
+  const { id } = await req('/exams', input);
+  const session = db.get('exams', id);
+  db.put('exams', { ...session, owner: uid(), id: uid(), deadline: session.deadline + 120000 });
+  const all = db.all.bind(db);
+  db.all = (kind, ...args) => {
+    assert(!['exams', 'attempts'].includes(kind), 'unexpected history scan: ' + kind);
+    return all(kind, ...args);
+  };
+  db.clock = () => session.deadline - 1;
+  assert.equal((await req('/stats?today=1')).activeExam.id, id);
+  assert.deepEqual(
+    (await req('/exams?active=1')).map((e) => e.id),
+    [id],
+  );
+  db.clock = () => session.deadline;
+  assert.equal((await req('/stats?today=1')).activeExam, null);
+  assert.deepEqual(await req('/exams?active=1'), []);
+  assert.deepEqual(await req('/exams?active=1'), []);
+  db.all = all;
+  const history = await req('/exams');
+  assert.equal(history.length, 1);
+  assert.equal(history[0].status, 'submitted');
+  assert.equal(history[0].submitted, session.deadline);
+  assert.equal(db.all('attempts', user.id).length, 2);
+  assert.equal((await req('/stats')).exams, 1);
+});
+
+test('多题库预览和实际出题一致，共享撤销后立即失效', async (t) => {
+  const { db, req, user, bank, add } = await fixture(t);
+  const shared = db.put('banks', {
+    id: uid(),
+    owner: uid(),
+    shared: [user.id],
+    archived: false,
+    name: '共享',
+  });
+  const q = add(4, { parent: shared.id, owner: shared.owner });
+  const scope = { bankIds: [bank.id, shared.id, shared.id], types: ['single'], random: false };
+  const [visible] = (await req('/banks')).filter((b) => b.id === shared.id);
+  assert.equal(visible.canEdit, false);
+  assert.equal((await req('/practices/preview', scope)).total, 3);
+  const id = await req('/practices', scope);
+  const qs = (await req('/practices/' + id)).questions;
+  assert.equal(qs.length, 3);
+  assert.equal(qs.at(-1).id, q.id);
+  db.put('banks', { ...shared, shared: [] });
+  assert.equal((await req('/practices/preview', scope)).total, 2);
+  assert.equal((await req('/practices/preview', { bankIds: [shared.id] })).total, 0);
+  assert.equal(
+    (await req('/banks')).some((b) => b.id === shared.id),
+    false,
+  );
+});
+
+test('错题本一次读取最近作答，未答和复习记录与单独请求一致', async (t) => {
+  const {
+    db,
+    user,
+    req,
+    questions: [a, b, c],
+  } = await fixture(t);
+  const start = db.now();
+  let now = start;
+  db.clock = () => now++;
+  for (let i = 0; i < 12; i++) attempt(db, user, a, ['B']);
+  attempt(db, user, b, ['A']);
+  attempt(db, user, b, []);
+  attempt(db, { id: uid() }, c, []);
+  const reviews = await req('/reviews');
+  const missed = await req('/unanswered');
+  assert.equal(reviews.find((r) => r.parent === a.id).history.length, 10);
+  assert.deepEqual(
+    missed.map((x) => x.questionId),
+    [b.id],
+  );
+  assert.equal(missed[0].question.answer, undefined);
+  const all = db.all.bind(db);
+  let reads = 0;
+  db.all = (kind, ...args) => {
+    if (kind === 'attempts') reads++;
+    return all(kind, ...args);
+  };
+  const overview = await req('/reviews?overview=1');
+  assert.equal(reads, 1);
+  assert.deepEqual(overview.reviews, reviews);
+  assert.deepEqual(overview.unanswered, missed);
+  assert.equal(overview.today, day(now));
+});
+
+test('统计区分首次、独立复习、重复作答和未答，时长只含练习', async (t) => {
+  const {
+    db,
+    user,
+    req,
+    questions: [a, b, c],
+  } = await fixture(t);
+  let now = Date.UTC(2026, 5, 1, 1);
+  db.clock = () => now;
+  const answer = (q, sel, duration, mode = 'practice') =>
+    attempt(db, user, q, sel, 'certain', mode, uid(), { duration });
+  answer(a, ['B'], 8);
+  answer(a, ['A'], 3);
+  answer(b, [], 5);
+  answer(c, ['true'], 30, 'exam');
+  now += 86400000;
+  answer(a, ['A'], 9);
+  answer(b, ['A'], 7);
+  const all = db.all.bind(db);
+  db.all = (kind, ...args) => {
+    assert.notEqual(kind, 'attempts');
+    return all(kind, ...args);
+  };
+  const s = await req('/stats');
+  assert.deepEqual(s.first, { total: 3, correct: 2 });
+  assert.deepEqual(s.review, { total: 1, correct: 1 });
+  assert.equal(s.learned, 3);
+  assert.equal(s.duration, 32);
+  assert.equal(s.days, 2);
+  assert.equal(s.todayDone, 2);
+  assert.deepEqual(s.chapters, [
+    { chapter: '算术', count: 2, attempted: 2, correct: 1 },
+    { chapter: '判断', count: 1, attempted: 1, correct: 1 },
+  ]);
+});
+
+test('模拟考试预览仅按目录统计，给出的时长、题数和分值与开考一致', async (t) => {
+  const { db, req } = await fixture(t);
+  const input = {
+    mode: 'count',
+    counts: { single: 2, judge: 1, multi: 0 },
+    points: { single: 3, judge: 4 },
+    mutationId: uid(),
+  };
+  const read = db.bankQuestions;
+  db.bankQuestions = () => assert.fail('preview should not fetch full questions');
+  const preview = await req('/exams/preview', input);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.total, 3);
+  assert.equal(preview.maxScore, 10);
+  assert.equal('questions' in preview, false);
+  assert.equal((await req('/exams')).length, 0);
+  db.bankQuestions = read;
+  const { id } = await req('/exams', input);
+  const exam = await req('/exams/' + id);
+  for (const k of Object.keys(preview)) assert.deepEqual(preview[k], exam[k]);
+  assert.equal(exam.questions.length, 3);
+  assert.ok(exam.questions.every((q) => !('answer' in q)));
 });

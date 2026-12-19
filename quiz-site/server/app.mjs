@@ -1,3 +1,4 @@
+import pkg from '../package.json' with { type: 'json' };
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
@@ -20,12 +21,14 @@ import { uid, hash, passwordHash, passwordCheck } from './store.mjs';
 import {
   fail,
   bankAccess,
+  visibleBanks,
   available,
   questionProblems,
   safeQuestion,
   attempt,
   selectQuestions,
   buildExam,
+  learningStats,
   day,
 } from './domain.mjs';
 import { callAI } from './ai.mjs';
@@ -167,7 +170,9 @@ export function createServices(store) {
             pageCount: result.pageCount || null,
             warnings: result.warnings,
           });
-          const previous = store.all('candidates', job.owner).filter((c) => c.parent === job.id);
+          const previous = new Map(
+            store.byParent('candidates', job.id, job.owner).map((c) => [c.order, c]),
+          );
           const signatures = new Set(
             store.all('questions', job.owner).map((q) => q.type + q.stem.replace(/\s/g, '')),
           );
@@ -175,7 +180,7 @@ export function createServices(store) {
             const signature = c.type + c.stem.replace(/\s/g, '');
             if (signatures.has(signature)) c.issues.push('疑似重复题，请对照后决定保留或跳过');
             signatures.add(signature);
-            const prior = previous.find((p) => p.order === c.order);
+            const prior = previous.get(c.order);
             if (prior && (prior.edited || prior.reviewed || prior.published)) continue;
             store.put('candidates', {
               ...c,
@@ -255,8 +260,7 @@ export function createServices(store) {
   };
   service.expire = () => {
     if (service.restoring) return;
-    for (const exam of store.all('exams'))
-      if (exam.status === 'active' && exam.deadline <= store.now()) service.finalizeExam(exam);
+    for (const exam of store.expiredExams()) service.finalizeExam(exam);
   };
   return service;
 }
@@ -326,9 +330,10 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   };
   const submittedAttempt = (user, attemptId) => {
     if (typeof attemptId !== 'string') fail('只能讲解你已提交的题目', 403);
-    const record = store
-      .all('attempts', user.id)
-      .find((a) => a.id === attemptId || a.id === user.id + ':' + attemptId);
+    const record = [
+      store.get('attempts', attemptId),
+      store.get('attempts', user.id + ':' + attemptId),
+    ].find((a) => a?.owner === user.id);
     if (!record) fail('只能讲解你已提交的题目', 403);
     if (record.mode === 'practice') {
       const session = store
@@ -353,19 +358,19 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   };
   app.get('/api/health', () => ({
     app: 'quiz-site',
-    version: '2.0.0',
+    version: pkg.version,
     instance: hash(store.dir.toLowerCase()),
-    setup: store.all('users').length === 0,
+    setup: !store.hasUsers(),
   }));
   app.get('/api/v1/me', (req) => ({
     user: publicUser(req.user),
-    setup: store.all('users').length === 0,
+    setup: !store.hasUsers(),
   }));
   app.post(
     '/api/v1/setup',
     { config: { rateLimit: { max: 5, timeWindow: 60000 } } },
     (req, reply) => {
-      if (store.all('users').length) fail('管理员已创建', 409);
+      if (store.hasUsers()) fail('管理员已创建', 409);
       if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip))
         fail('首次初始化只能在本机完成', 403);
       const b = fields(req.body),
@@ -482,16 +487,12 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   });
   app.get('/api/v1/banks', (req) => {
     const u = auth(req);
-    const banks = store.all('banks').filter((b) => b.owner === u.id || b.shared?.includes(u.id));
-    const summaries = new Map(
-      banks.map((bank) => [bank.id, { questions: [], learned: new Set() }]),
-    );
-    for (const q of store.all('questions')) summaries.get(q.parent)?.questions.push(q);
-    for (const a of store.all('attempts', u.id)) {
-      if (a.answered && a.independent) summaries.get(a.question.parent)?.learned.add(a.questionId);
-    }
+    const banks = visibleBanks(store, u);
+    const summaries = new Map(banks.map((bank) => [bank.id, []]));
+    for (const q of store.questionCatalog(banks.map((b) => b.id))) summaries.get(q.parent).push(q);
+    const learned = store.learnedCounts(u.id);
     return banks.map((b) => {
-      const { questions, learned } = summaries.get(b.id);
+      const questions = summaries.get(b.id);
       questions.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       const usable = questions.filter((q) => q.status === 'confirmed');
       return {
@@ -499,7 +500,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
         questionCount: usable.length,
         chapters: [...new Set(questions.map((q) => q.chapter))],
         activeChapters: [...new Set(usable.map((q) => q.chapter))],
-        learned: learned.size,
+        learned: learned.get(b.id) ?? 0,
         canEdit: b.owner === u.id,
       };
     });
@@ -534,14 +535,11 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     const u = auth(req),
       b = bankAccess(store, u, req.params.id),
       edit = req.query.edit === '1' && b.owner === u.id;
-    return store
-      .all('questions')
-      .filter((q) => q.parent === b.id)
-      .map((q) => ({
-        ...(edit ? q : safeQuestion(q)),
-        favorite: !!store.get('personal', u.id + ':' + q.id)?.favorite,
-        canEdit: b.owner === u.id,
-      }));
+    return store.byParent('questions', b.id).map((q) => ({
+      ...(edit ? q : safeQuestion(q)),
+      favorite: !!store.get('personal', u.id + ':' + q.id)?.favorite,
+      canEdit: b.owner === u.id,
+    }));
   });
   app.post('/api/v1/banks/:id/questions', (req) => {
     const u = auth(req);
@@ -764,7 +762,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     const j = ownerRecord('jobs', req);
     return {
       ...j,
-      candidates: store.all('candidates', req.user.id).filter((c) => c.parent === j.id),
+      candidates: store.byParent('candidates', j.id, req.user.id),
       file: store.get('files', j.fileId),
     };
   });
@@ -773,10 +771,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       b = fields(req.body);
     bankAccess(store, req.user, j.parent, true);
     if (b.ack !== true || !Array.isArray(b.ids)) fail('请确认已抽查所选候选题');
-    const cs = store
-      .all('candidates', req.user.id)
-      .filter((c) => c.parent === j.id && b.ids.includes(c.id));
-    if (cs.length !== new Set(b.ids).size) fail('候选范围错误');
+    const selectedIds = new Set(b.ids);
+    const cs = store.byParent('candidates', j.id, req.user.id).filter((c) => selectedIds.has(c.id));
+    if (cs.length !== selectedIds.size) fail('候选范围错误');
     return store.tx(() => {
       let count = 0;
       for (const c of cs) {
@@ -831,10 +828,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     bankAccess(store, req.user, j.parent, true);
     const selected = req.body?.ids;
     if (!Array.isArray(selected) || !selected.length) fail('请先选择已经校对的题目');
-    const cs = store
-      .all('candidates', req.user.id)
-      .filter((c) => c.parent === j.id && selected.includes(c.id));
-    if (cs.length !== new Set(selected).size) fail('候选题范围不正确');
+    const selectedIds = new Set(selected);
+    const cs = store.byParent('candidates', j.id, req.user.id).filter((c) => selectedIds.has(c.id));
+    if (cs.length !== selectedIds.size) fail('候选题范围不正确');
     for (const c of cs)
       if (!c.published && (!c.reviewed || c.skipped || questionProblems(c).length))
         fail('所选题目仍有未确认内容');
@@ -934,7 +930,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   });
   // Return counts only. A preview must not expose answers or start an attempt.
   app.post('/api/v1/practices/preview', (req) => {
-    const pool = selectQuestions(store, auth(req), { ...fields(req.body), random: false });
+    const pool = selectQuestions(store, auth(req), fields(req.body), { preview: true });
     const counts = { single: 0, multi: 0, judge: 0 };
     for (const q of pool) counts[q.type]++;
     return { total: pool.length, counts };
@@ -964,8 +960,11 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       ),
     );
   });
-  app.get('/api/v1/practices', (req) =>
-    store.all('practices', auth(req).id).map((p) => ({
+  app.get('/api/v1/practices', (req) => {
+    const user = auth(req);
+    const sessions =
+      req.query.active === '1' ? store.activePractices(user.id) : store.all('practices', user.id);
+    return sessions.map((p) => ({
       id: p.id,
       total: p.questions.length,
       done: Object.keys(p.results).length,
@@ -981,8 +980,8 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       updated: p.updated || p.created,
       status: p.status,
       created: p.created,
-    })),
-  );
+    }));
+  });
   const publicPractice = (p) => ({
     ...p,
     questions: p.questions.map((q) =>
@@ -1061,29 +1060,33 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       archived: false,
     });
   });
-  app.get('/api/v1/unanswered', (req) => {
-    const u = auth(req),
-      latest = new Map();
-    for (const a of store.all('attempts', u.id))
-      if (!latest.has(a.questionId)) latest.set(a.questionId, a);
-    return [...latest.values()]
+  // The review screen needs both lists for the same account at the same instant.
+  const recentAttempts = (user, limit) => {
+    const byQuestion = new Map();
+    for (const a of store.all('attempts', user.id)) {
+      const recent = byQuestion.get(a.questionId);
+      if (!recent) byQuestion.set(a.questionId, [a]);
+      else if (recent.length < limit) recent.push(a);
+    }
+    return byQuestion;
+  };
+  const unanswered = (user, byQuestion) =>
+    Array.from(byQuestion.values(), (recent) => recent[0])
       .filter((a) => !a.answered)
       .map((a) => ({
         ...a,
         question: safeQuestion(a.question),
-        paused: !available(store, u, store.get('questions', a.questionId) || a.question),
+        paused: !available(store, user, store.get('questions', a.questionId) || a.question),
       }));
+  app.get('/api/v1/unanswered', (req) => {
+    const user = auth(req);
+    return unanswered(user, recentAttempts(user, 1));
   });
   app.get('/api/v1/reviews', (req) => {
     const u = auth(req),
-      records = store.all('reviews', u.id);
-    const byQuestion = new Map();
-    for (const attempt of store.all('attempts', u.id)) {
-      const recent = byQuestion.get(attempt.questionId) || [];
-      if (recent.length < 10) recent.push(attempt);
-      byQuestion.set(attempt.questionId, recent);
-    }
-    return records.map((r) => {
+      records = store.all('reviews', u.id),
+      byQuestion = recentAttempts(u, 10);
+    const reviews = records.map((r) => {
       const q = store.get('questions', r.parent) || byQuestion.get(r.parent)?.[0]?.question;
       return {
         ...r,
@@ -1100,6 +1103,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
         })),
       };
     });
+    return req.query.overview === '1'
+      ? { reviews, today: day(store.now()), unanswered: unanswered(u, byQuestion) }
+      : reviews;
   });
   app.put('/api/v1/reviews/:id', (req) => {
     const u = auth(req),
@@ -1115,58 +1121,31 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   });
   app.get('/api/v1/stats', (req) => {
     const u = auth(req),
-      as = store.all('attempts', u.id),
-      first = as.filter((a) => a.first && a.answered),
-      review = as.filter((a) => a.independent && a.answered && !a.first),
-      qs = store
-        .all('questions')
-        .filter((q) => available(store, u, q))
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-      learned = new Set(as.filter((a) => a.independent && a.answered).map((a) => a.questionId)),
+      qs = selectQuestions(store, u, {}, { preview: true }),
       rs = store.all('reviews', u.id),
-      active = rs.filter((r) => {
-        const q = store.get('questions', r.parent);
-        return q && available(store, u, q);
-      }),
-      today = day(store.now()),
-      exams = store.all('exams', u.id),
-      currentExam = exams.find((e) => e.status === 'active' && e.deadline > store.now()),
-      chapters = [...new Set(qs.map((q) => q.chapter))].map((c) => {
-        const items = first.filter((a) => a.question.chapter === c);
-        return {
-          chapter: c,
-          count: qs.filter((q) => q.chapter === c).length,
-          attempted: items.length,
-          correct: items.filter((a) => a.correct).length,
-        };
-      });
-    return {
+      usableIds = new Set(qs.map((q) => q.id)),
+      active = rs.filter((r) => usableIds.has(r.parent)),
+      today = day(store.now());
+    const summary = {
       today,
-      todayDone: as.filter((a) => a.date === today && a.answered).length,
+      todayDone: store.answersToday(u.id, today),
       goal: u.dailyGoal || 20,
       due: active.filter((r) => r.due <= today).length,
+      ...store.examInfo(u.id),
+    };
+    if (req.query.today === '1') return summary;
+    return {
+      ...summary,
       overdue: active.filter((r) => r.due < today).length,
       paused: rs.length - active.length,
       wrong: active.filter((r) => r.wrongActive).length,
       uncertain: active.filter((r) => r.uncertain).length,
-      total: qs.length,
-      learned: qs.filter((q) => learned.has(q.id)).length,
-      first: { total: first.length, correct: first.filter((a) => a.correct).length },
-      review: { total: review.length, correct: review.filter((a) => a.correct).length },
-      duration: as.reduce((n, a) => n + (a.mode === 'practice' ? a.duration || 0 : 0), 0),
-      days: new Set(as.filter((a) => a.answered).map((a) => a.date)).size,
-      chapters,
-      exams: exams.length,
-      activeExam: currentExam
-        ? { id: currentExam.id, name: currentExam.name, deadline: currentExam.deadline }
-        : null,
+      ...learningStats(qs, store.attemptMetrics(u.id)),
     };
   });
-  app.post('/api/v1/exams/preview', (req) => {
-    const result = buildExam(store, auth(req), fields(req.body));
-    const { questions, ...safe } = result;
-    return safe;
-  });
+  app.post('/api/v1/exams/preview', (req) =>
+    buildExam(store, auth(req), fields(req.body), { preview: true }),
+  );
   app.post('/api/v1/exams', (req) => {
     const u = auth(req),
       b = fields(req.body),
@@ -1200,7 +1179,10 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
   });
   app.get('/api/v1/exams', (req) => {
     service.expire();
-    return store.all('exams', auth(req).id).map((e) => ({
+    const owner = auth(req).id;
+    const sessions =
+      req.query.active === '1' ? store.activeExams(owner) : store.all('exams', owner);
+    return sessions.map((e) => ({
       id: e.id,
       name: e.name,
       status: e.status,
@@ -1457,7 +1439,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     const u = auth(req),
       b = bankAccess(store, u, req.params.id, true),
       zip = new JSZip();
-    const qs = store.all('questions').filter((q) => q.parent === b.id),
+    const qs = store.byParent('questions', b.id),
       files = store.all('files', u.id).filter((f) => f.parent === b.id);
     zip.file(
       'bank.json',

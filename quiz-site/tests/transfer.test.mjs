@@ -1,12 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { Store } from '../server/store.mjs';
-import { createServices, createApp } from '../server/app.mjs';
+import { temporaryApp } from './fixtures.mjs';
 import { extract } from '../server/importer.mjs';
 test('PDF跨页选项保留两页定位', async () => {
   const pdf = await PDFDocument.create(),
@@ -43,10 +39,8 @@ test('Word正文图保留，无法显示的图阻止无检查入库', async () =
     }
   }
 });
-test('题库私有副本、个人跨账号迁移、错误备份回滚', async () => {
-  const s = new Store(mkdtempSync(path.join(os.tmpdir(), 'quiz-transfer-'))),
-    service = createServices(s),
-    app = await createApp(service);
+test('题库私有副本、个人跨账号迁移、错误备份回滚', async (t) => {
+  const { store: s, app } = await temporaryApp(t);
   let cookie = '';
   async function req(method, url, body, expect = 200) {
     const r = await app.inject({
@@ -149,6 +143,4 @@ test('题库私有副本、个人跨账号迁移、错误备份回滚', async ()
   assert.equal(invalid.statusCode, 400);
   assert.equal((await req('GET', '/api/v1/me')).json().user.username, '管理员');
   assert.ok(s.get('banks', bank.id));
-  await app.close();
-  s.db.close();
 });

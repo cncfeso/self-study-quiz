@@ -177,10 +177,12 @@ function Landing({ exam = false }) {
   const { data, error, reload } = useLoad(() =>
     Promise.all([
       api('/banks'),
-      api(exam ? '/exams' : '/practices'),
-      api(exam ? '/templates' : '/stats'),
-      exam ? [] : api('/imports'),
-    ]),
+      api(exam ? '/exams?active=1' : '/practices?active=1'),
+      api(exam ? '/templates' : '/stats?today=1'),
+    ]).then(async ([banks, history, extra]) => {
+      const needsImport = !exam && !banks.some((b) => !b.archived && b.questionCount);
+      return [banks, history, extra, needsImport ? await api('/imports') : []];
+    }),
   );
   const [fresh, setFresh] = useState(!!bank || !!filter);
   const activeExam = exam

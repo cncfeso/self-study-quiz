@@ -17,7 +17,9 @@ import { practiceTitle, filters } from './Learning';
 import { NoteModal } from './Study';
 import { SavedAIAnswers } from './SavedAIAnswers';
 
-function Stats({ s }) {
+function Stats() {
+  const { data: s, error, reload } = useLoad(() => api('/stats'));
+  if (!s) return <Loading error={error} reload={reload} />;
   const rate = (r) => (r.total ? Math.round((r.correct / r.total) * 100) + '%' : '—');
   return (
     <section className="card stats">
@@ -58,13 +60,13 @@ function Stats({ s }) {
 }
 export function Records() {
   const { data, error, reload } = useLoad(() =>
-    Promise.all([api('/practices'), api('/exams'), api('/banks'), api('/stats')]),
+    Promise.all([api('/practices'), api('/exams'), api('/banks')]),
   );
   const [params, setParams] = useSearchParams(),
     view = params.get('view') || 'all',
     [limit, setLimit] = useState(30);
   if (!data) return <Loading error={error} reload={reload} />;
-  const [practices, exams, banks, stats] = data;
+  const [practices, exams, banks] = data;
   const history = [
     ...practices.map((p) => ({ ...p, title: practiceTitle(p, banks), time: p.updated })),
     ...exams.map((e) => ({ ...e, title: e.name, exam: true, time: e.submitted || e.start })),
@@ -103,7 +105,7 @@ export function Records() {
         ))}
       </div>
       {view === 'stats' ? (
-        <Stats s={stats} />
+        <Stats />
       ) : (
         <div className="card list">
           {list.slice(0, limit).map((item) => {
@@ -165,9 +167,7 @@ export function Reviews() {
   const { run, notify } = useApp(),
     nav = useNavigate(),
     [params, setParams] = useSearchParams();
-  const { data, error, reload } = useLoad(() =>
-    Promise.all([api('/reviews'), api('/stats'), api('/unanswered')]),
-  );
+  const { data, error, reload } = useLoad(() => api('/reviews?overview=1'));
   const [chapter, setChapter] = useState(''),
     [kind, setKind] = useState('');
   const [note, setNote] = useState<any>(null),
@@ -175,11 +175,11 @@ export function Reviews() {
     [query, setQuery] = useState(''),
     [limit, setLimit] = useState(25);
   if (!data) return <Loading error={error} reload={reload} />;
-  const [records, s, unanswered] = data;
+  const { reviews: records, today, unanswered } = data;
   const usable = records.filter((r) => !r.paused),
     groups = {
       wrong: usable.filter((r) => r.wrongActive),
-      due: usable.filter((r) => r.due <= s.today).sort((a, b) => a.due.localeCompare(b.due)),
+      due: usable.filter((r) => r.due <= today).sort((a, b) => a.due.localeCompare(b.due)),
       uncertain: usable.filter((r) => r.uncertain && !r.archived),
       unanswered,
       archived: usable.filter((r) => r.archived),
@@ -192,17 +192,19 @@ export function Reviews() {
   const chapters = Array.from(
     new Set<string>(groups[tab].map((r) => r.question?.chapter).filter(Boolean)),
   );
+  const dueIds = new Set(groups.due.map((r) => r.parent));
+  const keyword = query.trim().toLowerCase();
   const items = groups[tab]
     .filter(
       (r) => (!chapter || r.question?.chapter === chapter) && (!kind || r.question?.type === kind),
     )
     .filter(
       (r) =>
-        !query.trim() ||
+        !keyword ||
         [r.question?.stem, r.question?.chapter, r.personal?.note]
           .join(' ')
           .toLowerCase()
-          .includes(query.trim().toLowerCase()),
+          .includes(keyword),
     );
   const ready = items.filter((r) => r.question && !r.paused).slice(0, 300);
   async function start(list) {
@@ -318,9 +320,9 @@ export function Reviews() {
                 ? ' · 已暂停'
                 : r.due
                   ? ' · ' +
-                    (r.due < s.today
+                    (r.due < today
                       ? '已逾期'
-                      : r.due === s.today
+                      : r.due === today
                         ? '今天复习'
                         : '下次复习 ' + r.due.slice(5).replace('-', ' 月 ') + ' 日')
                   : ''}
@@ -350,7 +352,7 @@ export function Reviews() {
               )}
               {tab === 'unanswered'
                 ? !r.paused &&
-                  !records.some((t) => t.parent === r.questionId && t.due <= s.today) && (
+                  !dueIds.has(r.questionId) && (
                     <button
                       className="text"
                       onClick={() =>

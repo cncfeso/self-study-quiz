@@ -1,13 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { Store } from '../server/store.mjs';
-import { createApp, createServices } from '../server/app.mjs';
-test('个人JSON与恢复练习不能借历史引用读取他人的私有配图', async () => {
-  const s = new Store(mkdtempSync(path.join(os.tmpdir(), 'quiz-media-'))),
-    app = await createApp(createServices(s));
+import { temporaryApp } from './fixtures.mjs';
+test('个人JSON与恢复练习不能借历史引用读取他人的私有配图', async (t) => {
+  const { store: s, app } = await temporaryApp(t);
   let cookie = '';
   async function req(method, url, payload, expected = 200) {
     const r = await app.inject({
@@ -114,6 +111,4 @@ test('个人JSON与恢复练习不能借历史引用读取他人的私有配图'
   const history = (await req('GET', '/api/v1/practices/' + p.id)).json();
   assert.equal(history.questions[0].mediaMissing, true);
   assert.deepEqual(history.questions[0].media, []);
-  await app.close();
-  s.db.close();
 });

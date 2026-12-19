@@ -5,7 +5,7 @@
   #define BuildOutput "..\交付"
 #endif
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #error AppVersion required
 #endif
 #ifndef TestMode
   #define TestMode 0
@@ -23,7 +23,15 @@ AppId={#InstallerId}
 AppName={#ProductName}
 AppVersion={#AppVersion}
 AppVerName={#ProductName} {#AppVersion}
-AppPublisher=自主刷题
+AppPublisher=cncfeso
+AppPublisherURL=https://github.com/cncfeso/self-study-quiz
+AppUpdatesURL=https://github.com/cncfeso/self-study-quiz/releases/latest
+VersionInfoCompany=cncfeso
+#ifdef SignApp
+SignTool=QuizSign
+SignedUninstaller=yes
+SignToolRetryCount=0
+#endif
 DefaultDirName={localappdata}\Programs\{#ProductName}
 DefaultGroupName={#ProductName}
 DisableProgramGroupPage=yes
@@ -63,6 +71,8 @@ Type: files; Name: "{app}\tools\migrate-data.mjs"
 Type: files; Name: "{group}\停止自主刷题.lnk"
 Type: files; Name: "{app}\dist\assets\index-*.js"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\index-*.css"; Check: ExistingInstallation
+Type: files; Name: "{app}\dist\assets\SourcePdf-*.js"; Check: ExistingInstallation
+Type: files; Name: "{app}\dist\assets\pdf.worker.min-*.mjs"; Check: ExistingInstallation
 
 [Files]
 Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy

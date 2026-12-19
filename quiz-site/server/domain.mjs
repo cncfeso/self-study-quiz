@@ -1,21 +1,28 @@
 import { uid } from './store.mjs';
-export const day = (time) =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Singapore',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(time));
+const dateFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Singapore',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+export const day = (time) => dateFormat.format(new Date(time));
 export const addDays = (date, n) =>
   new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 export const intervals = [1, 3, 7, 14, 30];
 export function fail(message, status = 400) {
   throw Object.assign(new Error(message), { statusCode: status });
 }
+export function canAccessBank(b, user, edit = false) {
+  return (
+    !!b && (b.owner === user.id || (!edit && Array.isArray(b.shared) && b.shared.includes(user.id)))
+  );
+}
+export function visibleBanks(store, user) {
+  return store.all('banks').filter((b) => canAccessBank(b, user));
+}
 export function bankAccess(store, user, bankId, edit = false) {
   const b = store.get('banks', bankId);
-  if (!b || !(b.owner === user.id || (!edit && (b.shared || []).includes(user.id))))
-    fail('没有访问该题库的权限', 403);
+  if (!canAccessBank(b, user, edit)) fail('没有访问该题库的权限', 403);
   return b;
 }
 export function available(store, user, q) {
@@ -71,9 +78,7 @@ export function attempt(
   const independent = !exposure,
     correct = grade(q, selected),
     answered = !!selected?.length;
-  const previous = store
-    .all('attempts', user.id)
-    .filter((a) => a.questionId === q.id && a.independent && a.answered);
+  const previous = independent && answered && store.hasIndependentAnswer(user.id, q.id);
   const result = {
     id,
     owner: user.id,
@@ -86,7 +91,7 @@ export function attempt(
     correct,
     answered,
     independent,
-    first: independent && answered && previous.length === 0,
+    first: independent && answered && !previous,
     created: store.now(),
     date,
     duration: Math.min(Math.max(Number(options.duration) || 0, 0), 86400),
@@ -125,7 +130,7 @@ export function attempt(
       } else if (confidence !== 'certain') {
         r.due = addDays(date, 1);
       } else {
-        if (previous.length && r.lastPromote !== date && r.lastFailure !== date) {
+        if (previous && r.lastPromote !== date && r.lastFailure !== date) {
           r.stage = Math.min(4, r.stage + 1);
           r.lastPromote = date;
         }
@@ -144,20 +149,24 @@ export function attempt(
   store.put('exposures', { id: user.id + ':' + q.id + ':' + date, owner: user.id, parent: q.id });
   return result;
 }
-export function selectQuestions(store, user, input) {
-  const banks = (input.bankIds || []).filter(Boolean),
-    chapters = input.chapters || [],
-    types = input.types || ['single', 'multi', 'judge'];
-  let qs = store
-    .all('questions')
-    .filter(
-      (q) =>
-        available(store, user, q) &&
-        (!input.questionIds?.length || input.questionIds.includes(q.id)) &&
-        (!banks.length || banks.includes(q.parent)) &&
-        (!chapters.length || chapters.includes(q.chapter)) &&
-        types.includes(q.type),
-    );
+export function selectQuestions(store, user, input, { preview = false } = {}) {
+  const chosen = new Set((input.bankIds || []).filter(Boolean));
+  const banks = visibleBanks(store, user).filter(
+    (b) => !b.archived && (!chosen.size || chosen.has(b.id)),
+  );
+  const chapters = new Set(input.chapters || []),
+    ids = new Set(input.questionIds || []),
+    types = new Set(input.types || ['single', 'multi', 'judge']);
+  const bankIds = banks.map((b) => b.id);
+  const source = preview ? store.questionCatalog(bankIds) : store.bankQuestions(bankIds);
+  let qs = source.filter(
+    (q) =>
+      q.status === 'confirmed' &&
+      (!ids.size || ids.has(q.id)) &&
+      (!chapters.size || chapters.has(q.chapter)) &&
+      types.has(q.type),
+  );
+  let dueDates;
   if (input.filter === 'favorite') {
     const ids = new Set(
       store
@@ -168,15 +177,11 @@ export function selectQuestions(store, user, input) {
     qs = qs.filter((q) => ids.has(q.id));
   }
   if (input.filter === 'new') {
-    const done = new Set(
-      store
-        .all('attempts', user.id)
-        .filter((a) => a.answered)
-        .map((a) => a.questionId),
-    );
+    const done = store.answeredIds(user.id);
     qs = qs.filter((q) => !done.has(q.id));
   }
   if (['wrong', 'uncertain', 'due'].includes(input.filter)) {
+    const today = day(store.now());
     const records = store
       .all('reviews', user.id)
       .filter((r) =>
@@ -184,17 +189,17 @@ export function selectQuestions(store, user, input) {
           ? r.wrongActive
           : input.filter === 'uncertain'
             ? r.uncertain && !r.archived
-            : r.due <= day(store.now()),
+            : r.due <= today,
       );
+    if (input.filter === 'due') dueDates = new Map(records.map((r) => [r.parent, r.due]));
     const ids = new Set(records.map((r) => r.parent));
     qs = qs.filter((q) => ids.has(q.id));
   }
+  if (preview) return qs;
   if (input.random !== false) qs = shuffle(qs);
   else qs.sort((a, b) => (a.order || 0) - (b.order || 0));
-  if (input.filter === 'due') {
-    const dates = new Map(store.all('reviews', user.id).map((r) => [r.parent, r.due]));
-    qs.sort((a, b) => String(dates.get(a.id)).localeCompare(String(dates.get(b.id))));
-  }
+  if (dueDates)
+    qs.sort((a, b) => String(dueDates.get(a.id)).localeCompare(String(dueDates.get(b.id))));
   return qs;
 }
 export function shuffle(items) {
@@ -205,8 +210,8 @@ export function shuffle(items) {
   }
   return a;
 }
-export function buildExam(store, user, input) {
-  const pool = selectQuestions(store, user, { ...input, filter: null, random: true });
+export function buildExam(store, user, input, { preview = false } = {}) {
+  const pool = selectQuestions(store, user, { ...input, filter: null, random: true }, { preview });
   const weights = {
     single: Math.max(0, Number(input.counts?.single ?? 20)),
     multi: Math.max(0, Number(input.counts?.multi ?? 5)),
@@ -262,7 +267,7 @@ export function buildExam(store, user, input) {
   };
   return {
     ok: true,
-    questions: shuffle(chosen),
+    ...(preview ? {} : { questions: shuffle(chosen) }),
     counts,
     points,
     total: chosen.length,
@@ -270,5 +275,48 @@ export function buildExam(store, user, input) {
     estimated,
     suggested,
     minutes: duration,
+  };
+}
+
+// Keep chapter ordering stable as attempts are streamed in arbitrary order.
+export function learningStats(questions, attempts) {
+  const chapters = new Map(),
+    learned = new Set(),
+    days = new Set();
+  const first = { total: 0, correct: 0 },
+    review = { total: 0, correct: 0 };
+  let duration = 0;
+  questions.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  for (const { chapter } of questions) {
+    if (!chapters.has(chapter))
+      chapters.set(chapter, { chapter, count: 0, attempted: 0, correct: 0 });
+    chapters.get(chapter).count++;
+  }
+  for (const a of attempts) {
+    duration += a.duration || 0;
+    if (!a.answered) continue;
+    days.add(a.date);
+    if (a.independent) learned.add(a.questionId);
+    if (a.first) {
+      first.total++;
+      if (a.correct) first.correct++;
+      const stat = chapters.get(a.chapter);
+      if (stat) {
+        stat.attempted++;
+        if (a.correct) stat.correct++;
+      }
+    } else if (a.independent) {
+      review.total++;
+      if (a.correct) review.correct++;
+    }
+  }
+  return {
+    total: questions.length,
+    learned: questions.filter((q) => learned.has(q.id)).length,
+    first,
+    review,
+    duration,
+    days: days.size,
+    chapters: [...chapters.values()],
   };
 }
