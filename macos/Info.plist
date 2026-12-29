@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.cncfeso.selfstudyquiz</string>
+  <key>CFBundleName</key><string>自主刷题</string>
+  <key>CFBundleDisplayName</key><string>自主刷题</string>
+  <key>CFBundleExecutable</key><string>Quiz</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>VERSION_HERE</string>
+  <key>CFBundleVersion</key><string>VERSION_HERE</string>
+  <key>CFBundleIconFile</key><string>Quiz.icns</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
+  <key>NSLocalNetworkUsageDescription</key><string>开启局域网共享时，允许同一网络的成员连接到这台 Mac 上的题库。</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>NSHumanReadableCopyright</key><string>cncfeso · 自主刷题</string>
+</dict></plist>

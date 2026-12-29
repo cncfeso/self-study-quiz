@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyDescription("自主刷题 Windows 桌面版")]
 [assembly: System.Reflection.AssemblyCompany("cncfeso")]
 [assembly: System.Reflection.AssemblyProduct("自主刷题")]
-[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.1.0.0")]
 
 internal static class Launcher {
   static string Root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
@@ -101,6 +101,7 @@ internal static class Launcher {
       int port = 1024 + ((preferred - 1024 + offset) % (65535 - 1024)); if (!PortFree(port)) continue;
       var info = new ProcessStartInfo(node, Q(server)) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
       info.EnvironmentVariables["QUIZ_DESKTOP"] = "1";
+      info.EnvironmentVariables["QUIZ_NATIVE"] = "1";
       info.EnvironmentVariables["QUIZ_DATA_DIR"] = Data; info.EnvironmentVariables["QUIZ_PORT"] = port.ToString();
       Node = new Process { StartInfo = info };
       Node.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
@@ -176,6 +177,13 @@ internal static class Launcher {
             } finally { deferral.Complete(); }
           }));
         };
+        var ready = Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(Data, ".private", "native.json")));
+        if ((int)ready["port"] != port || ((string)ready["key"]).Length != 64)
+          throw new IOException("本机服务尚未就绪。");
+        var device = core.CookieManager.CreateCookie("quiz_device", (string)ready["key"], "127.0.0.1", "/");
+        device.IsHttpOnly = true;
+        device.SameSite = CoreWebView2CookieSameSiteKind.Lax;
+        core.CookieManager.AddOrUpdateCookie(device);
         core.Navigate(origin+"/");
       } catch (Exception ex) {
         if(Window.IsDisposed)return;

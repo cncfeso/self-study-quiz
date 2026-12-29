@@ -1,0 +1,51 @@
+name: macOS universal installer
+on:
+  workflow_dispatch:
+  push:
+    branches: ['build/macos-*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.24.0
+      - name: Build both architectures and package
+        run: |
+          npm install -g pnpm@11.25.0
+          bash macos/build.sh "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-installer
+          path: ${{ runner.temp }}/release/*.pkg
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-installer
+      - name: Install PKG and use the real app with a temporary profile
+        run: |
+          set -euo pipefail
+          uname -m
+          shasum -a 256 *.pkg
+          sudo installer -pkg "$PWD/$(ls *.pkg)" -target /
+          app="/Applications/自主刷题.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$app/Contents/Helpers/quiz-node" -p 'process.arch + " " + process.version'
+          "$app/Contents/MacOS/Quiz" --check-installation

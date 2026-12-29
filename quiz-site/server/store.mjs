@@ -88,6 +88,11 @@ export class Store {
       .all(owner)
       .map((r) => JSON.parse(r.data));
   }
+  nextDeadline() {
+    return this.stmt(
+      `SELECT json_extract(data,'$.deadline') deadline FROM records INDEXED BY exams_due WHERE ${activeExams} ORDER BY deadline LIMIT 1`,
+    ).get()?.deadline;
+  }
   expiredExams() {
     return this.stmt(
       `SELECT data FROM records INDEXED BY exams_due WHERE ${activeExams} AND json_extract(data,'$.deadline')<=? ORDER BY updated DESC`,

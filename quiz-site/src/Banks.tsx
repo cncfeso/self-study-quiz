@@ -1264,7 +1264,7 @@ export function ImportReview() {
               <div className="row between">
                 <h3>原文</h3>
                 <a
-                  href={'/api/v1/files/' + j.fileId + '/content'}
+                  href={'/api/v1/files/' + j.fileId + '/content?download=1'}
                   download
                   rel="noreferrer"
                   className="text"

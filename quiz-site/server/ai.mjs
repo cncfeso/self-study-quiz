@@ -10,7 +10,7 @@ export async function callAI(profile, key, messages, { timeout = 60000 } = {}) {
     fail('服务地址格式不正确');
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search)
-    fail('第一版接入地址必须为不带凭证、查询参数的公网HTTPS基础地址');
+    fail('接入地址必须为不带凭证、查询参数的公网HTTPS基础地址');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   let addresses;
   try {

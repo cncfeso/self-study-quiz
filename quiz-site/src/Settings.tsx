@@ -15,6 +15,10 @@ import { api, formatDate } from './api';
 import { useApp } from './context';
 import { useLoad, Loading, PageTitle, Modal, Back } from './ui';
 
+const presets = {
+  deepseek: { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
+  openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5.4-mini' },
+};
 export function AISettings() {
   const nav = useNavigate(),
     loc = useLocation();
@@ -26,12 +30,27 @@ export function AISettings() {
     [test, setTest] = useState('');
   useEffect(() => {
     if (data) {
-      setV({ baseUrl: data.baseUrl || '', model: data.model || '', apiKey: '' });
+      const preset = !data.baseUrl
+        ? 'deepseek'
+        : Object.keys(presets).find(
+            (k) => presets[k].baseUrl === data.baseUrl && presets[k].model === data.model,
+          ) || 'custom';
+      setV({
+        preset,
+        baseUrl: data.baseUrl || presets.deepseek.baseUrl,
+        model: data.model || presets.deepseek.model,
+        apiKey: '',
+      });
       setDirty(false);
     }
   }, [data]);
   function change(key, value) {
-    setV({ ...v, [key]: value });
+    if (key === 'preset') {
+      const config = presets[value] || { baseUrl: '', model: '' };
+      setV({ preset: value, baseUrl: config.baseUrl, model: config.model, apiKey: '' });
+    } else {
+      setV({ ...v, [key]: value, ...(key === 'baseUrl' ? { apiKey: '' } : {}) });
+    }
     setDirty(true);
     setTest('');
   }
@@ -39,10 +58,13 @@ export function AISettings() {
     e.preventDefault();
     setBusy('save');
     await run(async () => {
-      await api('/ai', { method: 'PUT', body: v });
+      await api('/ai', {
+        method: 'PUT',
+        body: { baseUrl: v.baseUrl, model: v.model, apiKey: v.apiKey.trim() },
+      });
       await reload();
       setTest('');
-      notify('AI配置已保存，请测试连接');
+      notify('AI 讲解已保存，可以返回题目使用');
     });
     setBusy('');
   }
@@ -80,44 +102,66 @@ export function AISettings() {
                 </span>
               </div>
               <p className="muted">
-                支持 OpenAI 兼容的 Chat Completions
-                接口。只有主动提问才会发送题目、作答和对话，费用由服务商收取。
+                练习和考试无需密钥。只有测试连接或主动提问才会请求所选服务，可能产生费用。
               </p>
               <label>
-                API 基础地址
-                <input
-                  type="url"
-                  required
-                  placeholder="https://你的服务地址/v1"
-                  value={v.baseUrl}
-                  onChange={(e) => change('baseUrl', e.target.value)}
-                />
+                服务商
+                <select value={v.preset} onChange={(e) => change('preset', e.target.value)}>
+                  {Object.entries(presets).map(([key, provider]) => (
+                    <option key={key} value={key}>
+                      {provider.name}
+                    </option>
+                  ))}
+                  <option value="custom">其他兼容服务</option>
+                </select>
+              </label>
+              {v.preset === 'custom' ? (
+                <>
+                  <label>
+                    API 基础地址
+                    <input
+                      type="url"
+                      required
+                      placeholder="https://你的服务地址/v1"
+                      value={v.baseUrl}
+                      onChange={(e) => change('baseUrl', e.target.value)}
+                    />
+                    <small>
+                      填写服务商给出的基础地址，系统追加 /chat/completions；仅支持公网HTTPS地址。
+                    </small>
+                  </label>
+                  <label>
+                    模型名称
+                    <input
+                      required
+                      placeholder="填写服务商提供的模型ID"
+                      value={v.model}
+                      maxLength={200}
+                      onChange={(e) => change('model', e.target.value)}
+                    />
+                  </label>
+                </>
+              ) : (
                 <small>
-                  填写服务商给出的基础地址，系统追加 /chat/completions；仅支持公网HTTPS地址。
+                  已选 {v.model} · {new URL(v.baseUrl).hostname}
                 </small>
-              </label>
+              )}
               <label>
-                模型名称
-                <input
-                  required
-                  placeholder="填写服务商提供的模型ID"
-                  value={v.model}
-                  maxLength={200}
-                  onChange={(e) => change('model', e.target.value)}
-                />
-              </label>
-              <label>
-                API Key
+                {presets[v.preset]?.name} API Key
                 <input
                   aria-label="API Key"
                   type="password"
                   autoComplete="new-password"
-                  required={!data.hasKey}
+                  required={!data.hasKey || v.baseUrl !== data.baseUrl}
                   value={v.apiKey}
                   onChange={(e) => change('apiKey', e.target.value)}
-                  placeholder={data.hasKey ? '已保存，留空保留原密钥' : '输入你的密钥'}
+                  placeholder={
+                    data.hasKey && v.baseUrl === data.baseUrl
+                      ? '已保存，留空保留原密钥'
+                      : '粘贴所选服务商的密钥'
+                  }
                 />
-                <small>密钥加密保存在本站主机，保存后不回显。本站主机管理员拥有机器访问权。</small>
+                <small>密钥加密保存在学习主机上，保存后不回显。切换服务地址需要重新填写。</small>
               </label>
               <div className="row wrap">
                 <button
@@ -134,7 +178,7 @@ export function AISettings() {
                 >
                   {busy === 'test' ? '连接中…' : '测试连接'}
                 </button>
-                {data.configured && (
+                {data.baseUrl && (
                   <button
                     type="button"
                     className="text danger"
@@ -219,16 +263,20 @@ export function SettingsPage() {
                     <h2>{user.username}</h2>
                     <p className="muted">{user.role === 'admin' ? '管理员' : '成员'}</p>
                   </div>
-                  <button
-                    onClick={() =>
-                      run(async () => {
-                        await api('/logout', { method: 'POST' });
-                        setUser(null);
-                      })
-                    }
-                  >
-                    退出登录
-                  </button>
+                  {user.localOnly ? (
+                    <span className="pill">本机免登录</span>
+                  ) : (
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          await api('/logout', { method: 'POST' });
+                          setUser(null);
+                        })
+                      }
+                    >
+                      退出登录
+                    </button>
+                  )}
                 </div>
                 <form
                   onSubmit={(e) => {
@@ -262,16 +310,22 @@ export function SettingsPage() {
                     />
                   </label>
                   <details>
-                    <summary>修改登录密码</summary>
-                    <label>
-                      当前密码
-                      <input
-                        type="password"
-                        value={current}
-                        onChange={(e) => setCurrent(e.target.value)}
-                        autoComplete="current-password"
-                      />
-                    </label>
+                    <summary>{user.localOnly ? '为本机账号设置密码' : '修改登录密码'}</summary>
+                    {user.localOnly ? (
+                      <p className="muted">
+                        设置后将关闭免登录。请记住用户名「{user.username}」和密码。
+                      </p>
+                    ) : (
+                      <label>
+                        当前密码
+                        <input
+                          type="password"
+                          value={current}
+                          onChange={(e) => setCurrent(e.target.value)}
+                          autoComplete="current-password"
+                        />
+                      </label>
+                    )}
                     <label>
                       新密码（至少10位）
                       <input
@@ -362,7 +416,7 @@ function Feedback() {
 function AdminSettings({ panel }) {
   const [reset, setReset] = useState<any>(null),
     [newPassword, setNewPassword] = useState('');
-  const { run, notify, setUser } = useApp(),
+  const { run, notify } = useApp(),
     { data, error, reload } = useLoad(() =>
       Promise.all([
         api('/system/network'),
@@ -400,7 +454,7 @@ function AdminSettings({ panel }) {
         f.append('file', file);
         const r = await api('/admin/restore?confirm=RESTORE', { method: 'POST', body: f });
         notify(r.message);
-        setUser(null);
+        window.location.replace('/');
       });
       setWorking(false);
     }
@@ -611,7 +665,8 @@ function AdminSettings({ panel }) {
         <section className="card form-card">
           <h2>整站备份与恢复</h2>
           <p className="muted">
-            备份包含账号、题库、原文件与学习记录，不包含本机加密主密钥。跨电脑恢复后，成员需重新配置AI密钥。
+            备份包含账号、题库、原文件与学习记录，不包含本机加密主密钥。跨设备恢复后，成员需重新配置
+            AI 密钥。生成后请点下方记录，将 ZIP 保存到应用外。
           </p>
           <div className="row wrap">
             <button

@@ -15,15 +15,11 @@ try {
   if($LASTEXITCODE){throw 'Node.js 版本不符合要求。'}
   pnpm.cmd build
   if($LASTEXITCODE){throw '前端构建失败。'}
-  if(Get-ChildItem -LiteralPath 'server','dist' -Force -Recurse | Where-Object {($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -match '^(data|\.private|\.env(?:\..*)?|\.qa)$|\.(?:sqlite(?:-wal|-shm)?|log|pem|key|docx|pdf)$'}){throw '请移除程序目录中的链接、个人文件或密钥后再构建。'}
+  pnpm.cmd run stage $dir
+  if($LASTEXITCODE){throw '运行文件准备失败。'}
   [IO.Directory]::CreateDirectory((Join-Path $dir '.runtime'))|Out-Null
   Copy-Item -LiteralPath $node -Destination (Join-Path $dir '.runtime\node.exe')
   Copy-Item -LiteralPath (Join-Path $NodeDirectory 'LICENSE') -Destination (Join-Path $dir '.runtime\LICENSE-node.txt')
-  Copy-Item -LiteralPath 'server','dist','package.json','pnpm-lock.yaml' -Destination $dir -Recurse
-  Set-Location -LiteralPath $dir
-  pnpm.cmd install --frozen-lockfile --prod --ignore-scripts --config.node-linker=hoisted
-  if($LASTEXITCODE){throw '依赖安装失败。'}
-  if(Get-ChildItem -LiteralPath 'node_modules' -Attributes ReparsePoint -Force -Recurse){throw '依赖目录不可包含链接。'}
 } finally {
   Pop-Location
   $env:Path=$previous

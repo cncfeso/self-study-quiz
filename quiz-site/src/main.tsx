@@ -130,7 +130,7 @@ function Auth() {
         <h1>{setup ? '创建本机账号' : join ? '使用邀请口令注册' : '登录'}</h1>
         <p className="muted">
           {setup
-            ? '这是这台电脑的第一个账号，可以管理题库和成员。'
+            ? '这是这台设备的第一个账号，可以管理题库和成员。'
             : join
               ? '输入管理员发给你的口令，设置自己的用户名和密码。'
               : '用你的账号继续上次的学习。'}
@@ -148,7 +148,7 @@ function Auth() {
               name="username"
               autoComplete="username"
               required
-              autoFocus
+              autoFocus={!window.matchMedia('(pointer: coarse)').matches}
               minLength={2}
               maxLength={40}
               placeholder={create ? '2 到 40 个字符' : '请输入用户名'}

@@ -75,7 +75,7 @@ Type: files; Name: "{app}\dist\assets\SourcePdf-*.js"; Check: ExistingInstallati
 Type: files; Name: "{app}\dist\assets\pdf.worker.min-*.mjs"; Check: ExistingInstallation
 
 [Files]
-Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy
+Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,*.pid,*.map,*.d.ts,*.d.mts,*.d.cts,\node_modules\.bin\*,\node_modules\.pnpm\*,.modules.yaml,.package-map.json,.pnpm-workspace-state-v1.json,\node_modules\lucide-react\dist\*"
 
 [Icons]
@@ -120,9 +120,9 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var ExitCode: Integer;
 begin
   if not HasWebView2() then begin
-    ExtractTemporaryFile('MicrosoftEdgeWebview2Setup.exe');
-    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or not HasWebView2() then begin
-      Result := '需要 Microsoft Edge WebView2 运行时。请连接网络重试，或安装该运行时后再启动本安装程序。';
+    ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or not HasWebView2() then begin
+      Result := '需要 Microsoft Edge WebView2 运行时。请确认磁盘空间充足并重试安装。';
       exit;
     end;
   end;

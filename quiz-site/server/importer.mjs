@@ -168,6 +168,9 @@ export async function extractDocx(buffer, fileId) {
   };
 }
 export async function extractPdf(buffer, fileId) {
+  // Only text and operator lists are extracted here. Actual rendering is in the WebView.
+  // Use the JS matrix implementation on platforms without a matching Skia binary.
+  globalThis.DOMMatrix ??= (await import('@napi-rs/canvas/geometry.js')).default.DOMMatrix;
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = getDocument({
     data: new Uint8Array(buffer),
@@ -176,7 +179,7 @@ export async function extractPdf(buffer, fileId) {
   });
   try {
     const pdf = await task.promise;
-    if (pdf.numPages > 300) throw new Error('第一版每份PDF最多支持300页');
+    if (pdf.numPages > 300) throw new Error('每份 PDF 最多支持 300 页');
     const blocks = [],
       warnings = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {

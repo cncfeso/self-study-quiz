@@ -23,4 +23,5 @@ export interface Member {
   username: string;
   role: 'admin' | 'member';
   dailyGoal: number;
+  localOnly?: boolean;
 }

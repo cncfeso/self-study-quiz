@@ -8,6 +8,9 @@ import { Worker } from 'node:worker_threads';
 import { randomBytes } from 'node:crypto';
 import {
   readFileSync,
+  createReadStream,
+  statSync,
+  unlinkSync,
   writeFileSync,
   existsSync,
   renameSync,
@@ -85,6 +88,7 @@ function publicUser(u) {
         role: u.role,
         dailyGoal: u.dailyGoal || 20,
         disabled: !!u.disabled,
+        ...(u.localOnly && !u.password ? { localOnly: true } : {}),
       }
     : null;
 }
@@ -230,7 +234,7 @@ export function createServices(store) {
   service.finalizeExam = (exam, user) => {
     if (exam.status === 'submitted') return exam;
     const actor = user || store.get('users', exam.owner);
-    return store.tx(() => {
+    const submitted = store.tx(() => {
       const current = store.get('exams', exam.id);
       if (current.status === 'submitted') return current;
       const results = current.questions.map((q) =>
@@ -257,6 +261,8 @@ export function createServices(store) {
         networkLate: store.now() > current.deadline,
       });
     });
+    service.reschedule?.();
+    return submitted;
   };
   service.expire = () => {
     if (service.restoring) return;
@@ -264,8 +270,23 @@ export function createServices(store) {
   };
   return service;
 }
-export async function createApp(service, { dist, https, aiCall = callAI } = {}) {
+export async function createApp(service, { dist, https, nativeKey, aiCall = callAI } = {}) {
   const { store } = service;
+  // Only our private native window can enter the new, passwordless workspace.
+  // Normal web and LAN sessions always use their original authentication.
+  if (nativeKey && !store.hasUsers()) {
+    store.tx(() => {
+      if (store.hasUsers()) return;
+      const owner = store.put('users', {
+        id: uid(),
+        username: '本机用户',
+        role: 'admin',
+        dailyGoal: 20,
+        localOnly: true,
+      });
+      store.put('settings', { id: 'local-owner', userId: owner.id });
+    });
+  }
   const app = Fastify({ logger: false, https, bodyLimit: 2 * 1024 * 1024, trustProxy: false });
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 20 * 1024 * 1024, files: 1, parts: 5 } });
@@ -284,6 +305,8 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       );
   });
   app.addHook('onRequest', async (req, reply) => {
+    if (nativeKey && req.url !== '/api/health' && req.cookies.quiz_device !== nativeKey)
+      fail('请从自主刷题应用打开', 403);
     const host = req.headers.host || '',
       plain = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
     const allowed = ['127.0.0.1', 'localhost', '::1', service.network?.ip].filter(Boolean);
@@ -298,11 +321,18 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     );
     if (service.restoring && !req.url.startsWith('/api/health'))
       fail('正在恢复备份，请稍后重试', 503);
+    if (!service.restoring && service.nextDue != null && service.nextDue <= store.now())
+      service.expire();
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       if (req.headers['x-quiz-request'] !== '1') fail('缺少请求校验标记', 403);
       if (req.headers.origin && req.headers.origin !== req.protocol + '://' + host)
         fail('请求来源不匹配', 403);
+    }
+    if (nativeKey && req.cookies.quiz_device === nativeKey) {
+      const localId = store.get('settings', 'local-owner')?.userId;
+      const owner = localId && store.get('users', localId);
+      if (owner?.localOnly && !owner.password && !owner.disabled) req.user = owner;
     }
     const token = req.cookies.quiz_session;
     if (token) {
@@ -392,7 +422,8 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       const b = fields(req.body);
       if (typeof b.password !== 'string' || b.password.length > 128) fail('用户名或密码错误', 401);
       const u = store.all('users').find((x) => x.username === b.username);
-      if (!u || u.disabled || !passwordCheck(b.password, u.password)) fail('用户名或密码错误', 401);
+      if (!u || u.disabled || !u.password || !passwordCheck(b.password, u.password))
+        fail('用户名或密码错误', 401);
       return { user: sessionFor(u, req, reply) };
     },
   );
@@ -429,9 +460,11 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     const u = auth(req),
       b = fields(req.body);
     if (b.password) {
-      if (!passwordCheck(b.currentPassword, u.password)) fail('当前密码不正确');
+      const first = nativeKey && u.localOnly && !u.password;
+      if (!first && !passwordCheck(b.currentPassword, u.password)) fail('当前密码不正确');
       credentials({ username: u.username, password: b.password });
       u.password = passwordHash(b.password);
+      delete u.localOnly;
       for (const s of store.all('sessions', u.id)) store.del('sessions', s.id);
     }
     u.dailyGoal = Math.max(1, Math.min(500, Number(b.dailyGoal) || u.dailyGoal || 20));
@@ -458,6 +491,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     if (b.password) {
       credentials({ username: u.username, password: b.password });
       u.password = passwordHash(b.password);
+      delete u.localOnly;
     }
     if (b.disabled !== undefined) u.disabled = !!b.disabled;
     store.put('users', u);
@@ -919,8 +953,11 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
         ? 'application/pdf'
         : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     );
-    reply.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`);
-    return reply.send(readFileSync(path.join(store.dir, f.path)));
+    reply.header(
+      'Content-Disposition',
+      `${req.query.download === '1' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+    );
+    return reply.send(createReadStream(path.join(store.dir, f.path)));
   });
   app.get('/api/v1/files/:id/media/:media', (req, reply) => {
     const f = fileRead(req, req.params.media),
@@ -1175,6 +1212,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       store.put('examRequests', { id: u.id + ':' + mutation, owner: u.id, examId: e.id });
       return e;
     });
+    service.reschedule?.();
     return { id: exam.id };
   });
   app.get('/api/v1/exams', (req) => {
@@ -1245,7 +1283,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     const p = store.get('ai', auth(req).id);
     if (!p) return { configured: false };
     const { secret, ...safe } = p;
-    return { ...safe, configured: true, hasKey: !!secret };
+    return { ...safe, configured: !!secret, hasKey: !!secret };
   });
   app.put('/api/v1/ai', (req) => {
     const u = auth(req),
@@ -1260,7 +1298,10 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password)
       fail('请填写不带查询参数或凭证的HTTPS基础地址');
     if (!limitString(b.model, 200).trim()) fail('请输入模型名称');
-    if (!b.apiKey && !old?.secret) fail('首次配置请填写API Key');
+    if (typeof b.apiKey === 'string') b.apiKey = b.apiKey.trim();
+    if (!b.apiKey && !old?.secret) fail('首次配置请填写 API Key');
+    if (!b.apiKey && old?.baseUrl !== url.toString().replace(/\/$/, ''))
+      fail('切换服务地址时，请填写该服务的 API Key');
     if (b.apiKey && typeof b.apiKey !== 'string') fail('密钥格式不正确');
     const secret = b.apiKey ? store.seal(b.apiKey.slice(0, 8192)) : old.secret;
     store.put('ai', {
@@ -1537,7 +1578,9 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       dbFile = path.join(store.dir, 'backups', id + '.sqlite');
     await store.snapshot(dbFile);
     const db = new DatabaseSync(dbFile);
-    db.exec("PRAGMA journal_mode=DELETE; DELETE FROM records WHERE kind='sessions'");
+    db.exec(
+      "PRAGMA journal_mode=DELETE; DELETE FROM records WHERE kind IN ('sessions','backups') OR (kind='settings' AND id='network')",
+    );
     const files = db
       .prepare("SELECT data FROM records WHERE kind='files'")
       .all()
@@ -1545,6 +1588,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     db.close();
     const zip = new JSZip(),
       entries = { 'quiz.sqlite': readFileSync(dbFile) };
+    unlinkSync(dbFile);
     for (const f of files) {
       if (f.path && existsSync(path.join(store.dir, f.path)))
         entries[f.path] = readFileSync(path.join(store.dir, f.path));
@@ -1570,7 +1614,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
       id,
       created: store.now(),
       owner: req.user.id,
-      size: readFileSync(target).length,
+      size: statSync(target).size,
     });
     return { id };
   });
@@ -1585,7 +1629,7 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
     return reply
       .type('application/zip')
       .header('Content-Disposition', `attachment; filename="quiz-backup-${b.id}.zip"`)
-      .send(readFileSync(path.join(store.dir, 'backups', b.id + '.zip')));
+      .send(createReadStream(path.join(store.dir, 'backups', b.id + '.zip')));
   });
   app.post('/api/v1/admin/restore', async (req) => {
     admin(req);
@@ -1676,8 +1720,21 @@ export async function createApp(service, { dist, https, aiCall = callAI } = {}) 
         }
         throw error;
       }
-      store.db.prepare("DELETE FROM records WHERE kind='sessions'").run();
-      return { ok: true, message: '已恢复，所有账号需重新登录；跨电脑恢复请重新配置AI密钥。' };
+      store.db
+        .prepare(
+          "DELETE FROM records WHERE kind IN ('sessions','backups') OR (kind='settings' AND id='network')",
+        )
+        .run();
+      // A backup from another device has no usable master key.
+      for (const profile of store.all('ai')) {
+        try {
+          store.unseal(profile.secret);
+        } catch {
+          store.put('ai', { ...profile, secret: null, tested: null });
+        }
+      }
+      service.reschedule?.();
+      return { ok: true, message: '已恢复，所有账号需重新登录；跨设备恢复请重新配置 AI 密钥。' };
     } finally {
       service.restoring = false;
     }

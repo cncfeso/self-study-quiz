@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { X509Certificate } from 'node:crypto';
+import { readFileSync, writeFileSync, existsSync, renameSync, rmSync } from 'node:fs';
+import { X509Certificate, randomBytes } from 'node:crypto';
 import selfsigned from 'selfsigned';
 import { createInterface } from 'node:readline';
 import { Store } from './store.mjs';
@@ -11,11 +11,22 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url))),
   store = new Store(process.env.QUIZ_DATA_DIR || path.join(root, 'data')),
   service = createServices(store),
   dist = path.join(root, 'dist');
-const port = Number(process.env.QUIZ_PORT) || 3210,
+const nativeKey = process.env.QUIZ_NATIVE === '1' ? randomBytes(32).toString('hex') : undefined,
+  readyPath = path.join(store.dir, '.private', 'native.json'),
+  preferred = path.join(store.dir, '.private', 'port'),
+  port = Number(process.env.QUIZ_PORT ?? 3210),
   lanPort = Number(process.env.QUIZ_LAN_PORT) || 3443;
 let lanApp = null;
+function networkCards() {
+  // Some Android builds restrict access to network interface enumeration.
+  try {
+    return os.networkInterfaces();
+  } catch {
+    return {};
+  }
+}
 const interfaces = () =>
-  Object.entries(os.networkInterfaces())
+  Object.entries(networkCards())
     .flatMap(([name, items]) =>
       (items || [])
         .filter((i) => i.family === 'IPv4' && !i.internal)
@@ -102,12 +113,45 @@ service.network = {
     return this.info();
   },
 };
-const app = await createApp(service, { dist });
-await app.listen({ port, host: '127.0.0.1' });
-console.log(`自主刷题已启动：http://127.0.0.1:${port}`);
+const app = await createApp(service, { dist, nativeKey });
+let requested = port;
+if (nativeKey && !port && existsSync(preferred)) {
+  const previousPort = Number(readFileSync(preferred, 'utf8'));
+  if (Number.isInteger(previousPort) && previousPort >= 1024 && previousPort <= 65535)
+    requested = previousPort;
+}
+try {
+  await app.listen({ port: requested, host: '127.0.0.1' });
+} catch (error) {
+  if (port || error.code !== 'EADDRINUSE') throw error;
+  await app.listen({ port: 0, host: '127.0.0.1' });
+}
+const boundPort = app.server.address().port;
+if (nativeKey) {
+  writeFileSync(preferred, String(boundPort), { mode: 0o600 });
+  writeFileSync(readyPath + '.tmp', JSON.stringify({ port: boundPort, key: nativeKey }), {
+    mode: 0o600,
+  });
+  renameSync(readyPath + '.tmp', readyPath);
+}
+console.log(`自主刷题已启动：http://127.0.0.1:${boundPort}`);
 service.queue();
+// No idle polling. Wake only for a pending deadline and recheck after resume.
+let timer;
+service.reschedule = () => {
+  clearTimeout(timer);
+  service.nextDue = store.nextDeadline();
+  if (service.nextDue == null) return;
+  timer = setTimeout(
+    () => {
+      if (!service.restoring) service.expire();
+      service.reschedule();
+    },
+    Math.max(50, Math.min(60000, service.nextDue - store.now())),
+  );
+};
 service.expire();
-const timer = setInterval(service.expire, 1000);
+service.reschedule();
 const previous = store.get('settings', 'network');
 if (previous?.enabled)
   try {
@@ -121,7 +165,8 @@ async function close() {
   if (closing) return;
   closing = true;
   service.restoring = true;
-  clearInterval(timer);
+  clearTimeout(timer);
+  if (nativeKey) rmSync(readyPath, { force: true });
   for (const w of service.workers.values()) await w.terminate();
   if (lanApp) await lanApp.close();
   await app.close();
@@ -131,8 +176,10 @@ async function close() {
 process.once('SIGINT', close);
 process.once('SIGTERM', close);
 // The desktop process owns this pipe. A broken pipe also ends its local service.
-const control = createInterface({ input: process.stdin });
-if (process.env.QUIZ_DESKTOP === '1') control.once('close', close);
-control.on('line', (line) => {
-  if (line.trim() === 'quiz:shutdown') void close();
-});
+if (process.platform !== 'android') {
+  const control = createInterface({ input: process.stdin });
+  if (process.env.QUIZ_DESKTOP === '1') control.once('close', close);
+  control.on('line', (line) => {
+    if (line.trim() === 'quiz:shutdown') void close();
+  });
+}

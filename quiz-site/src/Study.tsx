@@ -462,11 +462,16 @@ export function Study({ exam }: any) {
           });
       }
     };
+    const syncIfActive = () => {
+      if (!document.hidden) void reload();
+    };
+    document.addEventListener('visibilitychange', syncIfActive);
     const timer = setInterval(tick, 500),
-      poll = setInterval(reload, 15000);
+      poll = setInterval(syncIfActive, 15000);
     return () => {
       clearInterval(timer);
       clearInterval(poll);
+      document.removeEventListener('visibilitychange', syncIfActive);
     };
   }, [p?.deadline, p?.status, exam]);
   useEffect(() => {
@@ -502,6 +507,7 @@ export function Study({ exam }: any) {
     setSaveState('保存中…');
     const request = api(url + (exam ? '/answers' : '/draft'), {
       method: 'PUT',
+      keepalive: true,
       body: { questionId: qid, ...d },
     })
       .then(() => {
