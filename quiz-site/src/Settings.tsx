@@ -425,7 +425,9 @@ function AdminSettings({ panel }) {
         api('/admin/backups'),
       ]),
     );
-  const [ip, setIp] = useState(''),
+  const [restoreFile, setRestoreFile] = useState<File | null>(null),
+    [approved, setApproved] = useState(false),
+    [ip, setIp] = useState(''),
     [working, setWorking] = useState(false);
   useEffect(() => {
     if (data) setIp(data[0].ip || data[0].interfaces?.[0]?.ip || '');
@@ -441,24 +443,28 @@ function AdminSettings({ panel }) {
     });
     setWorking(false);
   }
-  async function restore(e) {
+  function selectBackup(e) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const text = prompt(
-      '此操作将替换整站数据，并要求所有账号重新登录。系统会先保留当前数据库副本。请输入“恢复整站”确认。',
-    );
-    if (text === '恢复整站') {
-      setWorking(true);
-      await run(async () => {
-        const f = new FormData();
-        f.append('file', file);
-        const r = await api('/admin/restore?confirm=RESTORE', { method: 'POST', body: f });
-        notify(r.message);
-        window.location.replace('/');
-      });
-      setWorking(false);
-    }
     e.target.value = '';
+    if (!file || working) return;
+    if (!/\.zip$/i.test(file.name) || file.size > 200 * 1024 * 1024) {
+      notify('请选择不超过 200 MB 的整站备份 ZIP。', true);
+      return;
+    }
+    setApproved(false);
+    setRestoreFile(file);
+  }
+  async function restore() {
+    if (!restoreFile || !approved || working) return;
+    setWorking(true);
+    await run(async () => {
+      const f = new FormData();
+      f.append('file', restoreFile);
+      await api('/admin/restore?confirm=RESTORE', { method: 'POST', body: f });
+      window.location.replace('/');
+    });
+    setWorking(false);
+    setRestoreFile(null);
   }
   return (
     <>
@@ -691,10 +697,33 @@ function AdminSettings({ panel }) {
                 disabled={working}
                 type="file"
                 accept=".zip"
-                onChange={restore}
+                onChange={selectBackup}
               />
             </label>
           </div>
+          {restoreFile && (
+            <Modal title="将备份恢复到这台设备？" onClose={() => !working && setRestoreFile(null)}>
+              <p className="backup-name">{restoreFile.name}</p>
+              <p>当前账号、题库和学习记录将被替换。需要保留的内容请先备份并另存到应用外。</p>
+              <label className="check-line">
+                <input
+                  type="checkbox"
+                  checked={approved}
+                  disabled={working}
+                  onChange={(e) => setApproved(e.target.checked)}
+                />
+                我确认要替换当前数据
+              </label>
+              <div className="row end wrap">
+                <button disabled={working} onClick={() => setRestoreFile(null)}>
+                  取消
+                </button>
+                <button className="danger" disabled={working || !approved} onClick={restore}>
+                  {working ? '正在恢复…' : '替换并恢复'}
+                </button>
+              </div>
+            </Modal>
+          )}
           {backups.map((b) => (
             <a key={b.id} className="backup-item" href={'/api/v1/admin/backups/' + b.id}>
               <Download size={16} />

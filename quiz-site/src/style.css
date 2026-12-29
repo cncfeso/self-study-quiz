@@ -1173,6 +1173,9 @@ pre.source-text {
 }
 .pdf-canvas {
   position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+.pdf-canvas.cropping {
   touch-action: none;
 }
 .pdf-canvas canvas {
@@ -2512,4 +2515,29 @@ button.answer-option:disabled {
 .due-count:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+.backup-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.import-summary > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+@media (max-width: 760px) {
+  .import-summary > p {
+    gap: 4px 12px;
+  }
+  .import-summary > p > * {
+    white-space: nowrap;
+  }
+  .modal .check-line {
+    min-height: 44px;
+  }
+  .question-footer button,
+  .sticky-editor-actions button {
+    touch-action: manipulation;
+  }
 }

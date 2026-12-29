@@ -1105,8 +1105,10 @@ export function ImportReview() {
       {j.status === 'review' && (
         <div className="import-summary">
           <p>
-            共 {candidates.length} 题　<strong>待校对 {remaining}</strong>　待入库 {reviewed.length}
-            　已入库 {published}
+            <span>共 {candidates.length} 题</span>
+            <strong>待校对 {remaining}</strong>
+            <span>待入库 {reviewed.length}</span>
+            <span>已入库 {published}</span>
           </p>
           <div className="row wrap">
             {!!clean.length && (

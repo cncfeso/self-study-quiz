@@ -6,19 +6,9 @@ import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
 import { Worker } from 'node:worker_threads';
 import { randomBytes } from 'node:crypto';
-import {
-  readFileSync,
-  createReadStream,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-  existsSync,
-  renameSync,
-  copyFileSync,
-  mkdirSync,
-} from 'node:fs';
+import { readFileSync, createReadStream, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { createBackup, restoreBackup } from './archives.mjs';
 import JSZip from 'jszip';
 import { uid, hash, passwordHash, passwordCheck } from './store.mjs';
 import {
@@ -1572,52 +1562,7 @@ export async function createApp(service, { dist, https, nativeKey, aiCall = call
     });
     return bank;
   });
-  app.post('/api/v1/admin/backups', async (req) => {
-    admin(req);
-    const id = uid(),
-      dbFile = path.join(store.dir, 'backups', id + '.sqlite');
-    await store.snapshot(dbFile);
-    const db = new DatabaseSync(dbFile);
-    db.exec(
-      "PRAGMA journal_mode=DELETE; DELETE FROM records WHERE kind IN ('sessions','backups') OR (kind='settings' AND id='network')",
-    );
-    const files = db
-      .prepare("SELECT data FROM records WHERE kind='files'")
-      .all()
-      .map((r) => JSON.parse(r.data));
-    db.close();
-    const zip = new JSZip(),
-      entries = { 'quiz.sqlite': readFileSync(dbFile) };
-    unlinkSync(dbFile);
-    for (const f of files) {
-      if (f.path && existsSync(path.join(store.dir, f.path)))
-        entries[f.path] = readFileSync(path.join(store.dir, f.path));
-      for (const m of f.media || [])
-        if (existsSync(path.join(store.dir, m.path)))
-          entries[m.path] = readFileSync(path.join(store.dir, m.path));
-    }
-    for (const [name, data] of Object.entries(entries)) zip.file(name, data);
-    zip.file(
-      'manifest.json',
-      JSON.stringify({
-        format: 'quiz-site-backup-v1',
-        created: store.now(),
-        files: Object.fromEntries(
-          Object.entries(entries).map(([name, data]) => [name, hash(data)]),
-        ),
-        secretIncluded: false,
-      }),
-    );
-    const target = path.join(store.dir, 'backups', id + '.zip');
-    writeFileSync(target, await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-    store.put('backups', {
-      id,
-      created: store.now(),
-      owner: req.user.id,
-      size: statSync(target).size,
-    });
-    return { id };
-  });
+  app.post('/api/v1/admin/backups', (req) => createBackup(service, admin(req).id));
   app.get('/api/v1/admin/backups', (req) => {
     admin(req);
     return store.all('backups');
@@ -1639,105 +1584,7 @@ export async function createApp(service, { dist, https, nativeKey, aiCall = call
     if (req.query.confirm !== 'RESTORE') fail('恢复会替换当前站点数据，请确认操作');
     const part = await req.file({ limits: { fileSize: 200 * 1024 * 1024 } });
     if (!part) fail('请选择整站备份');
-    const zip = await JSZip.loadAsync(await part.toBuffer());
-    const manifest = JSON.parse((await zip.file('manifest.json')?.async('string')) || 'null');
-    if (manifest?.format !== 'quiz-site-backup-v1') fail('不是有效的整站备份');
-    let total = 0;
-    const entries = {};
-    for (const [name, digest] of Object.entries(manifest.files || {})) {
-      if (name !== 'quiz.sqlite' && !/^(files|media)\/[\w.-]+$/.test(name))
-        fail('备份包含不允许的路径');
-      const z = zip.file(name);
-      if (!z) fail('备份缺少文件');
-      total += z._data?.uncompressedSize || 0;
-      if (total > 300 * 1024 * 1024) fail('备份展开内容过大');
-      const data = await z.async('nodebuffer');
-      if (hash(data) !== digest) fail('备份校验失败');
-      entries[name] = data;
-    }
-    if (
-      !entries['quiz.sqlite'] ||
-      entries['quiz.sqlite'].subarray(0, 15).toString() !== 'SQLite format 3'
-    )
-      fail('缺少有效数据库');
-    const temp = path.join(store.dir, 'backups', uid() + '-restore.sqlite');
-    writeFileSync(temp, entries['quiz.sqlite']);
-    const check = new DatabaseSync(temp, { readOnly: true });
-    try {
-      if (check.prepare('PRAGMA user_version').get().user_version !== 1) fail('备份数据版本不兼容');
-      const schema = check
-        .prepare("SELECT name,type FROM sqlite_master WHERE type IN ('table','trigger','view')")
-        .all();
-      if (schema.some((x) => x.name !== 'records' || x.type !== 'table'))
-        fail('备份数据库结构不受支持');
-      for (const row of check.prepare("SELECT data FROM records WHERE kind='files'").all()) {
-        const f = JSON.parse(row.data);
-        if (!/^files\/[\w-]+\.(docx|pdf|bin)$/.test(f.path) || !entries[f.path])
-          fail('备份文件引用无效');
-        for (const m of f.media || [])
-          if (
-            !/^media\/[\w.-]+$/.test(m.path) ||
-            !entries[m.path] ||
-            (m.supported &&
-              !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(m.mime))
-          )
-            fail('备份图片引用无效');
-      }
-    } finally {
-      check.close();
-    }
-    service.restoring = true;
-    try {
-      await store.snapshot(path.join(store.dir, 'backups', 'before-' + Date.now() + '.sqlite'));
-      for (const [name, data] of Object.entries(entries)) {
-        if (name === 'quiz.sqlite') continue;
-        const target = path.join(store.dir, name);
-        if (existsSync(target) && hash(readFileSync(target)) !== hash(data))
-          fail('备份资源与现有同标识文件冲突，请先另存站点');
-        writeFileSync(target, data);
-      }
-      store.db.close();
-      renameSync(
-        path.join(store.dir, 'quiz.sqlite'),
-        path.join(store.dir, 'backups', 'replaced-' + Date.now() + '.sqlite'),
-      );
-      try {
-        copyFileSync(temp, path.join(store.dir, 'quiz.sqlite'));
-        store.open();
-      } catch (error) {
-        try {
-          store.db.close();
-        } catch {}
-        const backups = await import('node:fs');
-        const last = backups
-          .readdirSync(path.join(store.dir, 'backups'))
-          .filter((n) => /^replaced-\d+\.sqlite$/.test(n))
-          .sort()
-          .at(-1);
-        if (last) {
-          copyFileSync(path.join(store.dir, 'backups', last), path.join(store.dir, 'quiz.sqlite'));
-          store.open();
-        }
-        throw error;
-      }
-      store.db
-        .prepare(
-          "DELETE FROM records WHERE kind IN ('sessions','backups') OR (kind='settings' AND id='network')",
-        )
-        .run();
-      // A backup from another device has no usable master key.
-      for (const profile of store.all('ai')) {
-        try {
-          store.unseal(profile.secret);
-        } catch {
-          store.put('ai', { ...profile, secret: null, tested: null });
-        }
-      }
-      service.reschedule?.();
-      return { ok: true, message: '已恢复，所有账号需重新登录；跨设备恢复请重新配置 AI 密钥。' };
-    } finally {
-      service.restoring = false;
-    }
+    return restoreBackup(service, await part.toBuffer());
   });
   if (dist && existsSync(path.join(dist, 'index.html'))) {
     await app.register(fastifyStatic, { root: dist, prefix: '/', index: ['index.html'] });

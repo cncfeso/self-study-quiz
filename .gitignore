@@ -16,3 +16,17 @@
 .env.*
 
 /交付/
+*.keystore
+*.p12
+*.pfx
+*.jks
+*.pem
+*.key
+*.apk
+*.pkg
+.gradle/
+__pycache__/
+*.pyc
+/android/out/
+/android/cache/
+.DS_Store

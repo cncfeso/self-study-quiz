@@ -14,6 +14,8 @@ export function SourcePdf({
   const canvas = useRef<HTMLCanvasElement>(null),
     render = useRef<any>(null),
     start = useRef<any>(null);
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const [cropping, setCropping] = useState(!touch);
   const [page, setPage] = useState(pageNumber),
     [pages, setPages] = useState(1),
     [error, setError] = useState(''),
@@ -21,6 +23,9 @@ export function SourcePdf({
     [doc, setDoc] = useState<any>(null);
   useEffect(() => {
     setPage(pageNumber);
+    setBox(null);
+    start.current = null;
+    setError('');
   }, [pageNumber, fileId]);
   useEffect(() => {
     const loading = getDocument({
@@ -50,7 +55,15 @@ export function SourcePdf({
       render.current?.cancel();
       const p = await doc.getPage(page);
       if (!alive) return;
-      const viewport = p.getViewport({ scale: 1.25 });
+      const base = p.getViewport({ scale: 1 });
+      // Bound canvas memory even for unusually large page boxes.
+      const maxPixels = touch ? 3_000_000 : 8_000_000;
+      const scale = Math.min(
+        1.5,
+        Math.sqrt(maxPixels / (base.width * base.height)),
+        4096 / Math.max(base.width, base.height),
+      );
+      const viewport = p.getViewport({ scale });
       canvas.current.width = viewport.width;
       canvas.current.height = viewport.height;
       const task = p.render({
@@ -115,12 +128,24 @@ export function SourcePdf({
         <button disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
           下一页
         </button>
+        {onCrop && touch && (
+          <button
+            aria-pressed={cropping}
+            onClick={() => {
+              setCropping(!cropping);
+              start.current = null;
+              setBox(null);
+            }}
+          >
+            {cropping ? '退出框选' : '框选配图'}
+          </button>
+        )}
       </div>
       {error && <p className="error">{error}</p>}
       <div
-        className="pdf-canvas"
+        className={'pdf-canvas' + (cropping ? ' cropping' : '')}
         onPointerDown={(e) => {
-          if (!onCrop) return;
+          if (!onCrop || !cropping) return;
           start.current = point(e);
           e.currentTarget.setPointerCapture(e.pointerId);
           setBox(null);
@@ -138,6 +163,10 @@ export function SourcePdf({
             h: p.h,
           });
         }}
+        onPointerCancel={() => {
+          start.current = null;
+          setBox(null);
+        }}
         onPointerUp={() => {
           start.current = null;
         }}
@@ -150,7 +179,7 @@ export function SourcePdf({
           />
         )}
       </div>
-      {onCrop && (
+      {onCrop && cropping && (
         <div className="notice">
           在原页拖框选择必要配图，避免把题目答案一起截入。
           <button disabled={!box || box.width < 10 || box.height < 10} onClick={crop}>
