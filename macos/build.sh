@@ -40,7 +40,7 @@ lipo -create "$tmp/node-v$nodever-darwin-arm64/bin/node" "$tmp/node-v$nodever-da
 chmod 755 "$helpers/quiz-node" "$bin/Quiz"
 codesign --force --sign - --identifier com.cncfeso.selfstudyquiz.node "$helpers/quiz-node"
 for file in "$bin/Quiz" "$helpers/quiz-node"; do
-  lipo -verify_arch arm64 x86_64 "$file"
+  lipo "$file" -verify_arch arm64 x86_64
   lipo -info "$file"
 done
 pnpm install --frozen-lockfile --ignore-scripts

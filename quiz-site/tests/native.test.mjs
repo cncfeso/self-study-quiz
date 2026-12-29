@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { temporaryApp } from './fixtures.mjs';
+import { day, addDays } from '../server/domain.mjs';
 import { createApp } from '../server/app.mjs';
 
 const nativeKey = 'a'.repeat(64);
@@ -103,4 +104,10 @@ test('只为最近的未交卷考试安排计时，完成后无需轮询', async
   assert.equal(store.nextDeadline(), 30);
   store.del('exams', 'b');
   assert.equal(store.nextDeadline(), undefined);
+});
+
+test('移动端与桌面按相同 UTC+8 日期归档，跨年和闰日复习日期有效', () => {
+  assert.equal(day(Date.parse('2026-12-31T15:59:59Z')), '2026-12-31');
+  assert.equal(day(Date.parse('2026-12-31T16:00:00Z')), '2027-01-01');
+  assert.equal(addDays(day(Date.parse('2028-02-28T04:00:00Z')), 1), '2028-02-29');
 });

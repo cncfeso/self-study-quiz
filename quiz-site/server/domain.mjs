@@ -1,11 +1,7 @@
 import { uid } from './store.mjs';
-const dateFormat = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Singapore',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-export const day = (time) => dateFormat.format(new Date(time));
+// Learning days use the original UTC+8 boundary on every platform. Mobile
+// small-ICU builds may format en-CA dates as M/D/YYYY instead of ISO dates.
+export const day = (time) => new Date(Number(time) + 8 * 3600000).toISOString().slice(0, 10);
 export const addDays = (date, n) =>
   new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 export const intervals = [1, 3, 7, 14, 30];
