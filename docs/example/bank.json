@@ -1,0 +1,170 @@
+{
+  "format": "quiz-bank-v1",
+  "bank": {
+    "name": "示例题库 · 日常换算"
+  },
+  "files": [],
+  "questions": [
+    {
+      "order": 1,
+      "chapter": "时间",
+      "type": "single",
+      "stem": "一节课从 9 点 15 分开始，持续 45 分钟。几点下课？",
+      "options": [
+        {
+          "id": "A",
+          "text": "9 点 45 分"
+        },
+        {
+          "id": "B",
+          "text": "10 点整"
+        },
+        {
+          "id": "C",
+          "text": "10 点 15 分"
+        },
+        {
+          "id": "D",
+          "text": "10 点 45 分"
+        }
+      ],
+      "answer": [
+        "B"
+      ],
+      "explanation": "从 9 点 15 分到 10 点整，恰好还差 45 分钟。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    },
+    {
+      "order": 2,
+      "chapter": "时间",
+      "type": "multi",
+      "stem": "下面哪些时长等于 90 分钟？",
+      "options": [
+        {
+          "id": "A",
+          "text": "1 小时 30 分钟"
+        },
+        {
+          "id": "B",
+          "text": "1.9 小时"
+        },
+        {
+          "id": "C",
+          "text": "5,400 秒"
+        },
+        {
+          "id": "D",
+          "text": "四分之三小时"
+        }
+      ],
+      "answer": [
+        "A",
+        "C"
+      ],
+      "explanation": "1 小时是 60 分钟，加上 30 分钟就是 90 分钟。90 × 60 = 5,400 秒。1.9 小时是 114 分钟，四分之三小时是 45 分钟。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    },
+    {
+      "order": 3,
+      "chapter": "时间",
+      "type": "judge",
+      "stem": "半小时等于 50 分钟。",
+      "options": [],
+      "answer": [
+        "false"
+      ],
+      "explanation": "1 小时为 60 分钟，半小时为 30 分钟。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    },
+    {
+      "order": 4,
+      "chapter": "长度",
+      "type": "single",
+      "stem": "一条长 2 米的绳子剪去 35 厘米，还剩多长？",
+      "options": [
+        {
+          "id": "A",
+          "text": "135 厘米"
+        },
+        {
+          "id": "B",
+          "text": "155 厘米"
+        },
+        {
+          "id": "C",
+          "text": "165 厘米"
+        },
+        {
+          "id": "D",
+          "text": "175 厘米"
+        }
+      ],
+      "answer": [
+        "C"
+      ],
+      "explanation": "先统一单位。2 米是 200 厘米，200 − 35 = 165 厘米。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    },
+    {
+      "order": 5,
+      "chapter": "长度",
+      "type": "multi",
+      "stem": "以下哪些长度等于 1 米？",
+      "options": [
+        {
+          "id": "A",
+          "text": "100 毫米"
+        },
+        {
+          "id": "B",
+          "text": "10 分米"
+        },
+        {
+          "id": "C",
+          "text": "100 厘米"
+        },
+        {
+          "id": "D",
+          "text": "1,000 毫米"
+        }
+      ],
+      "answer": [
+        "B",
+        "C",
+        "D"
+      ],
+      "explanation": "1 米等于 10 分米、100 厘米或 1,000 毫米。100 毫米只有 10 厘米。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    },
+    {
+      "order": 6,
+      "chapter": "长度",
+      "type": "judge",
+      "stem": "在标准 400 米跑道上按每圈 400 米计算，跑两圈半就是 1 千米。",
+      "options": [],
+      "answer": [
+        "true"
+      ],
+      "explanation": "400 × 2.5 = 1,000 米，也就是 1 千米。",
+      "answerSource": "manual",
+      "sourceText": "自主刷题示例",
+      "source": [],
+      "media": []
+    }
+  ]
+}

@@ -11,7 +11,7 @@
 - 解开 [Microsoft.Web.WebView2 1.0.4443.33 NuGet 包](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33)，保留原有的 lib、runtimes、LICENSE.txt 和 NOTICE.txt。
 - [Microsoft Edge WebView2 Evergreen Standalone Installer x64](https://go.microsoft.com/fwlink/p/?LinkId=2124701) 的官方签名版本。安装时仅在缺少 WebView2 运行时的情况下执行。
 
-工具和 SDK 在构建机单独准备，不随源码提交。构建脚本会检查 Node、SDK 和 WebView2 安装引导程序的签名。主程序、安装程序和卸载程序的发布者均为 `cncfeso`。
+工具和 SDK 在构建机单独准备，不随源码提交。构建脚本会检查 Node、SDK 和 WebView2 离线安装程序的签名。主程序、安装程序和卸载程序的发布者均为 `cncfeso`。
 
 ## 构建步骤
 

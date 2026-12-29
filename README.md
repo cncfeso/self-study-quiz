@@ -1,68 +1,42 @@
 # 自主刷题
 
-把自己的 Word 和 PDF 复习资料整理成题库，在电脑上练习、批阅、复习错题或做计时模拟考试。
+把 Word 或 PDF 里的复习题变成自己的题库，随时练习、复习错题、做计时模拟考试。**装好就能用，日常刷题完全离线。** 新设备自动进入「本机用户」，无需注册、搭建服务或另装开发工具。只有使用 AI 讲解时才需要自己的 API Key。
 
-**[下载 Windows 版 2.0.1 安装程序](https://github.com/cncfeso/self-study-quiz/releases/download/v2.0.1/self-study-quiz-2.0.1-windows-setup.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.0.1)
+## 下载 2.1.0
 
-适用于 Windows 10 / 11 x64。运行安装程序后，从桌面或开始菜单打开「自主刷题」。应用使用独立窗口，关闭窗口即可退出。缺少 Microsoft Edge WebView2 运行时的电脑在首次安装时需要联网。无需另装 Node.js。
+| 设备 | 安装包 | 适用范围 |
+| --- | --- | --- |
+| Windows | [下载 EXE](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-windows-x64-setup.exe) | Windows 10 / 11 x64，内含 WebView2 离线安装程序 |
+| Mac | [下载通用 PKG](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-macos-universal.pkg) | macOS 14 及以上，Apple 芯片与 Intel 共用 |
+| Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-android.apk) | Android 8.0 及以上，使用较新的系统 WebView，支持 ARM64、ARMv7 和 x86_64 |
 
-安装程序、主程序和卸载程序均使用 `cncfeso` 自签名证书。Windows 仍可能提示“未知发布者”。请从本项目的发布页下载并核对 SHA-256，无需更改系统的证书信任设置。
+[图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/Self-Study-Quiz-2.1.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/QuizSample.zip) · [SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.1.0)
 
-![导入题库后，可以直接选择章节、范围和题数并开始练习](docs/practice.png)
+Windows 版采用 `cncfeso` 自签名证书，系统可能提示未知发布者。Mac 版应用已作本地签名，安装包没有 Developer ID 签名和 Apple 公证，首次安装可能需要[在系统设置中确认](https://support.apple.com/zh-cn/102445)。Android 版已签名，安装时可能提示允许当前来源。请从本仓库下载，核对来源和校验值。
 
-## 第一次使用
+## 第一次练习
 
-1. **创建本机账号。** 第一个账号拥有管理员权限。升级用户请先备份，在原 Windows 账号下覆盖安装，然后用原账号登录。
-2. **导入题库。** 进入「练习」，拖入 DOCX 或可复制文字的 PDF，单个文件最大 20 MB。也可以手动建题库。后续从「题库 → 添加题库」导入更多文档。
-3. **校对并入库。** 对照原文检查题干、选项和答案。有异常的题可以逐题修改或跳过。确认后点「入库」，就能开始练习。尚未处理完的文档可从「题库」继续校对。
-4. **答题。** 默认逐题批阅，展开「更多选项」可改为按原顺序出题、选择题型或整组提交。按字母键或数字键选择答案，按左右方向键切题。暂时离开请点「保存退出」，下次进入即可继续练习。
+1. **有自己的资料**就点「选择文件」，导入 DOCX 或可复制文字的 PDF。对照原文检查识别结果，确认后点「入库」。每份文件最多 20 MB，PDF 最多 300 页。
+2. **想先试一下**就下载 [QuizSample.zip](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/QuizSample.zip)，无需解压。在首页点「从 ZIP 恢复题库」，选中它，再点「练习此题库」。示例含 6 道单选、多选和判断题。
+3. 在「练习」中选择章节、范围和题数，点「开始练习」。默认逐题批阅，也可以在「更多选项」里选整组提交。中途点「保存退出」，以后可以继续。
 
-<details>
-<summary>查看文档排版示例</summary>
+![Windows 上使用示例题库选择章节、范围和题数](docs/practice.png)
 
-每道题用题号开头，选项分行，正确答案放在括号内。
+## 复习、考试和讲解
 
-```text
-第一章 常识
-单项选择题
-1. 一年有多少个月？（B）
-A. 10 个月
-B. 12 个月
+- **错题本**收集错题，支持筛选到期、不确定和未答的题。按 1、3、7、14、30 天安排复习。
+- **模拟考试**按题量或时间组卷。开始后离开应用也会继续计时。「学习记录」里可以回看报告、解析和章节统计。
+- **AI 讲解**在右上角「设置 → AI 讲解」中启用。默认选好 DeepSeek，粘贴对应 API Key 后点「保存配置」。用 OpenAI 的密钥时先切换服务商。测试连接和主动提问会访问所选服务，可能产生费用。
+- **电脑与手机**各自保留本地数据。需要换设备时，在「设置 → 数据备份」创建整站备份，点生成的记录将 ZIP 另存到应用外。恢复会替换目标设备上的数据，跨设备恢复后请重新填写 AI 密钥。旧版带密码的账号仍用原账号登录。
 
-判断题
-2. 一小时有 60 分钟。（√）
-```
+<p align="center">
+  <img src="docs/android-first.png" width="30%" alt="Android 首次打开时直接选择题库文件">
+  <img src="docs/android-study.png" width="30%" alt="Android 逐题答题与自动批阅">
+  <img src="docs/android-ai.png" width="30%" alt="使用预设服务商时只需填入对应 API Key">
+</p>
 
-旧版 DOC 可先另存为 DOCX。图片扫描件需要先转成文字。多栏排版、复杂公式和配图需要人工核对。
+## 开发与构建
 
-</details>
+[应用源码与测试](quiz-site/README.md) · [Windows](installer-work/README.md) · [macOS](macos/README.md) · [Android](android/README.md) · [第三方组件](THIRD_PARTY_NOTICES.md)
 
-## 用完一组题之后
-
-| 想做什么 | 从哪里开始 |
-| --- | --- |
-| 重练错题或补做漏题 | 「错题本」选择错题、到期、不确定或未答，再按章节、题型和关键词筛选。每组最多 300 题。 |
-| 继续较早的练习 | 「学习记录 → 未完成」选择上次的进度。 |
-| 看解析、用时和正确率 | 「学习记录」打开对应记录看报告，「统计」汇总各章节的首次正确率。 |
-| 用现有题库自测 | 「模拟考试」按题数或时间组卷。确认后开始计时，离开也不会暂停，截止时以主机已收到的答案为准。 |
-| 修改或分享题库 | 「题库」打开对应题库，编辑题目。进入「管理」可重命名、导出、分享或归档。 |
-| 配置服务、修改目标或备份 | 点右上角的账号和设置图标。 |
-
-![逐题练习中可以立即核对答案、查看解析和标记错题](docs/study.png)
-
-## 复习与 AI 讲解
-
-- 单选、判断和多选均自动批阅。多选题需要选中全部正确选项。已做错的题会自动收入错题本。复习间隔依次为 1、3、7、14、30 天，同一天重复作答或提前看过答案不会推进独立复习。
-- 练习和考试无需 AI。需要时，在「设置 → AI 讲解」填写支持 OpenAI 兼容 Chat Completions 接口的 HTTPS 基础地址、模型名称和 API Key。地址填到基础路径，例如 `https://example.com/v1`。
-- 主动提问时会向所选服务商发送本题文字、选项、作答和本框对话，费用取决于服务商。点击「保存解答」可将回复保存到本题，之后直接重看。已存解答仅供当前账号查看，可移除或撤销最近一次移除。AI 回复不改变标准答案。
-
-## 数据与共享
-
-应用数据在 `%LOCALAPPDATA%\自主刷题\data`，升级和卸载会保留该目录。请在「设置 → 数据备份」中定期备份。管理员创建整站备份后，可点击下方的备份记录下载并另存。恢复整站会替换当前数据，换电脑后需要重新配置 AI 密钥。个人记录和单个题库可分别导出。
-
-默认仅在本机使用。若要让同一局域网的设备共用题库，管理员可在可信网络中开启 HTTPS 共享，按设置页提示核对证书、邀请成员，并从题库管理中授权。共享期间主机需要保持应用打开。请勿公开分享含个人记录、原文或密钥的数据目录。
-
-## 开发
-
-- [应用源码、运行与测试](quiz-site/README.md)
-- [Windows 安装程序构建](installer-work/README.md)
+[反馈问题](https://github.com/cncfeso/self-study-quiz/issues)时请说明系统版本、操作步骤和现象。请勿上传真实题库、整站备份、个人记录或 API Key。
