@@ -148,7 +148,9 @@ function Auth() {
               name="username"
               autoComplete="username"
               required
-              autoFocus={!window.matchMedia('(pointer: coarse)').matches}
+              autoFocus={
+                !(navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches)
+              }
               minLength={2}
               maxLength={40}
               placeholder={create ? '2 到 40 个字符' : '请输入用户名'}

@@ -1,23 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
+import './pdf-compat.js';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import workerURL from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import workerURL from './pdf.worker.ts?worker&url';
 GlobalWorkerOptions.workerSrc = workerURL;
 export function SourcePdf({
   fileId,
   pageNumber = 1,
+  questionId,
   onCrop,
 }: {
   fileId: string;
   pageNumber?: number;
+  questionId: string;
   onCrop?: (file: File) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     render = useRef<any>(null),
     start = useRef<any>(null);
-  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const touch = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
   const [cropping, setCropping] = useState(!touch);
   const [page, setPage] = useState(pageNumber),
     [pages, setPages] = useState(1),
+    [rendered, setRendered] = useState(0),
     [error, setError] = useState(''),
     [box, setBox] = useState<any>(null),
     [doc, setDoc] = useState<any>(null);
@@ -25,12 +29,16 @@ export function SourcePdf({
     setPage(pageNumber);
     setBox(null);
     start.current = null;
-    setError('');
-  }, [pageNumber, fileId]);
+  }, [pageNumber, fileId, questionId]);
   useEffect(() => {
+    setDoc(null);
+    setError('');
+    setRendered(0);
+    setPages(1);
     const loading = getDocument({
       url: '/api/v1/files/' + fileId + '/content',
       withCredentials: true,
+      cMapUrl: '/pdf-cmaps/',
     });
     let alive = true;
     loading.promise
@@ -40,7 +48,9 @@ export function SourcePdf({
           setPages(d.numPages);
         }
       })
-      .catch((e) => setError(e.message));
+      .catch(() => {
+        if (alive) setError('无法打开 PDF 预览。可展开下方提取文本，或下载原文件对照校对。');
+      });
     return () => {
       alive = false;
       render.current?.cancel();
@@ -51,6 +61,9 @@ export function SourcePdf({
     if (!doc || !canvas.current) return;
     let alive = true;
     setBox(null);
+    start.current = null;
+    setError('');
+    setRendered(0);
     (async () => {
       render.current?.cancel();
       const p = await doc.getPage(page);
@@ -72,17 +85,18 @@ export function SourcePdf({
         viewport,
       });
       render.current = task;
-      try {
-        await task.promise;
-      } catch (e) {
-        if ((e as any).name !== 'RenderingCancelledException') setError((e as Error).message);
-      }
-    })();
+      await task.promise;
+      if (alive) setRendered(page);
+    })().catch((e) => {
+      if (alive && e.name !== 'RenderingCancelledException')
+        setError('第 ' + page + ' 页暂时无法显示。请查看提取文本或下载原文件。');
+    });
     return () => {
       alive = false;
       render.current?.cancel();
     };
-  }, [doc, page]);
+  }, [doc, page, touch]);
+  const ready = rendered === page && !error;
   function point(e: React.PointerEvent) {
     const r = canvas.current!.getBoundingClientRect();
     return {
@@ -93,20 +107,21 @@ export function SourcePdf({
     };
   }
   function crop() {
-    if (!box || !canvas.current) return;
+    if (!box || !ready || !canvas.current) return;
     const c = canvas.current,
-      scale = c.width / box.w;
+      scaleX = c.width / box.w,
+      scaleY = c.height / box.h;
     const target = document.createElement('canvas');
-    target.width = Math.max(1, box.width * scale);
-    target.height = Math.max(1, box.height * scale);
+    target.width = Math.max(1, box.width * scaleX);
+    target.height = Math.max(1, box.height * scaleY);
     target
       .getContext('2d')!
       .drawImage(
         c,
-        box.x * scale,
-        box.y * scale,
-        box.width * scale,
-        box.height * scale,
+        box.x * scaleX,
+        box.y * scaleY,
+        box.width * scaleX,
+        box.height * scaleY,
         0,
         0,
         target.width,
@@ -130,6 +145,7 @@ export function SourcePdf({
         </button>
         {onCrop && touch && (
           <button
+            disabled={!ready && !cropping}
             aria-pressed={cropping}
             onClick={() => {
               setCropping(!cropping);
@@ -141,19 +157,30 @@ export function SourcePdf({
           </button>
         )}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="status">
+          {error}
+        </p>
+      )}
+      {!ready && !error && <p role="status">正在绘制原页…</p>}
       <div
-        className={'pdf-canvas' + (cropping ? ' cropping' : '')}
+        className={'pdf-canvas' + (onCrop && cropping && ready ? ' cropping' : '')}
+        style={ready ? undefined : { display: 'none' }}
         onPointerDown={(e) => {
-          if (!onCrop || !cropping) return;
+          if (!onCrop || !cropping || !ready || !e.isPrimary || e.button !== 0) return;
           start.current = point(e);
           e.currentTarget.setPointerCapture(e.pointerId);
           setBox(null);
         }}
         onPointerMove={(e) => {
-          if (!start.current) return;
+          if (!start.current || !e.isPrimary) return;
           const p = point(e),
             s = start.current;
+          if (s.w !== p.w || s.h !== p.h) {
+            start.current = null;
+            setBox(null);
+            return;
+          }
           setBox({
             x: Math.min(s.x, p.x),
             y: Math.min(s.y, p.y),
@@ -171,15 +198,20 @@ export function SourcePdf({
           start.current = null;
         }}
       >
-        <canvas ref={canvas} />
+        <canvas ref={canvas} aria-label={'原文第 ' + page + ' 页'} />
         {box && (
           <div
             className="crop-box"
-            style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
+            style={{
+              left: (100 * box.x) / box.w + '%',
+              top: (100 * box.y) / box.h + '%',
+              width: (100 * box.width) / box.w + '%',
+              height: (100 * box.height) / box.h + '%',
+            }}
           />
         )}
       </div>
-      {onCrop && cropping && (
+      {onCrop && cropping && ready && (
         <div className="notice">
           在原页拖框选择必要配图，避免把题目答案一起截入。
           <button disabled={!box || box.width < 10 || box.height < 10} onClick={crop}>

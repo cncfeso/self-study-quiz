@@ -73,6 +73,7 @@ Type: files; Name: "{app}\dist\assets\index-*.js"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\index-*.css"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\SourcePdf-*.js"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\pdf.worker.min-*.mjs"; Check: ExistingInstallation
+Type: files; Name: "{app}\dist\assets\pdf.worker-*.js"; Check: ExistingInstallation
 
 [Files]
 Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression

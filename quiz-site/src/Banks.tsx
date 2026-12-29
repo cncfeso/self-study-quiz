@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { Component, type ReactNode, useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   FileUp,
@@ -26,6 +26,23 @@ import { useLoad, Loading, Empty, PageTitle, Modal, Back, FeedbackDialog } from 
 const SourcePdf = lazy(() =>
   import('./SourcePdf').then((module) => ({ default: module.SourcePdf })),
 );
+// A damaged PDF or unavailable rendering API should never hide the editor.
+class PdfBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="notice" role="status">
+        暂时无法预览原页。可以展开下方的提取文本，或下载原文件对照校对。
+      </p>
+    ) : (
+      this.props.children
+    );
+  }
+}
+
 function AddBank() {
   const { run, notify } = useApp(),
     nav = useNavigate(),
@@ -1276,13 +1293,16 @@ export function ImportReview() {
               </div>
               {q &&
                 (j.file.format === 'pdf' ? (
-                  <Suspense fallback={<p role="status">正在加载原页…</p>}>
-                    <SourcePdf
-                      fileId={j.fileId}
-                      pageNumber={q.source?.[0]?.page || 1}
-                      onCrop={image}
-                    />
-                  </Suspense>
+                  <PdfBoundary key={j.fileId}>
+                    <Suspense fallback={<p role="status">正在加载原页…</p>}>
+                      <SourcePdf
+                        fileId={j.fileId}
+                        questionId={q.id}
+                        pageNumber={q.source?.[0]?.page || 1}
+                        onCrop={image}
+                      />
+                    </Suspense>
+                  </PdfBoundary>
                 ) : (
                   <>
                     <p className="muted small">

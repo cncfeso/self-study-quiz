@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import path from 'node:path';
+import { pdfCMaps } from './pdf-resources.mjs';
 import { uid, hash } from './store.mjs';
 const array = (x) => (x === undefined ? [] : Array.isArray(x) ? x : [x]);
 const decode = (s) =>
@@ -176,6 +177,7 @@ export async function extractPdf(buffer, fileId) {
     data: new Uint8Array(buffer),
     isEvalSupported: false,
     useSystemFonts: true,
+    cMapUrl: pdfCMaps + '/',
   });
   try {
     const pdf = await task.promise;

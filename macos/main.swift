@@ -284,14 +284,49 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         });
         if (!restored.ok || !(await api(path)).results[q.id].correct) throw Error('restore');
         if ((await api('/admin/backups')).length) throw Error('unexpected backup records');
-        return true;
+        // Exercise a two-byte CJK font without an embedded character map.
+        const lf = String.fromCharCode(10);
+        const hex = line => Array.from(line, c => c.charCodeAt(0).toString(16).padStart(4,'0')).join('');
+        const text = ['单项选择题','1. 一年有多少个月？（B）','A. 10 个月','B. 12 个月']
+            .map((s,i) => 'BT /F1 16 Tf 30 '+(360-45*i)+' Td <'+hex(s)+'> Tj ET').join(lf);
+        const objects = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 440 420] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>',
+            '<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] >>',
+            '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> >>',
+            '<< /Length '+text.length+' >>'+lf+'stream'+lf+text+lf+'endstream'
+        ];
+        let pdf = '%PDF-1.4'+lf, offsets = '0000000000 65535 f '+lf;
+        objects.forEach((o,i) => {
+            offsets += String(pdf.length).padStart(10,'0')+' 00000 n '+lf;
+            pdf += (i+1)+' 0 obj'+lf+o+lf+'endobj'+lf;
+        });
+        pdf += 'xref'+lf+'0 7'+lf+offsets+'trailer'+lf+'<< /Size 7 /Root 1 0 R >>'+lf+
+            'startxref'+lf+pdf.length+lf+'%%EOF'+lf;
+        const upload = document.querySelector('.drop-area input[type=file]');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([pdf], 'offline.pdf', {type:'application/pdf'}));
+        upload.files = transfer.files;
+        upload.dispatchEvent(new Event('change', {bubbles:true}));
+        for (let i=0; i<100; i++) {
+            await new Promise(resolve => setTimeout(resolve, 200));
+            const c = document.querySelector('.pdf-canvas canvas');
+            if (!c || c.width!==660 || !Array.from(document.querySelectorAll('textarea'))
+                .some(t=>t.value.includes('一年有多少个月'))) continue;
+            const pixels = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+            let ink=0;
+            for (let j=0; j<pixels.length; j+=4) if (pixels[j+3]>128 && pixels[j]<200) ink++;
+            if (ink>200) return true;
+        }
+        throw Error('Offline Chinese PDF import or rendering failed: '+document.body.innerText.slice(0,200));
         """
         browser.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { [weak self] result in
             guard let self = self else { return }
             switch result {
             case .success(let value):
                 if (value as? Bool) == true {
-                    print("WKWebView OK: automatic workspace, bank, quiz, grading, backup and restore")
+                    print("WKWebView OK: automatic workspace, bank, quiz, grading, backup, restore, Chinese PDF import and rendering")
                     self.stop()
                     exit(0)
                 }

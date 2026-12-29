@@ -10,6 +10,6 @@
 | Microsoft Edge WebView2 | Windows 内嵌浏览器和离线运行时 | [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33) 与 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。安装目录包含 `WebView2-LICENSE.txt` 与 `WebView2-NOTICE.txt`。 |
 | React、React Router、Lucide | 界面、导航和图标 | [React](https://react.dev/)、[React Router](https://reactrouter.com/)、[Lucide](https://lucide.dev/) |
 | Fastify 及插件、ipaddr.js、selfsigned | 本机接口、文件收发和可选的局域网共享 | [Fastify](https://fastify.dev/)、[ipaddr.js](https://github.com/whitequark/ipaddr.js)、[selfsigned](https://github.com/jfromaniello/selfsigned) |
-| PDF.js、@napi-rs/canvas、fast-xml-parser、JSZip | PDF 阅读与提取、几何对象、DOCX 识别和 ZIP 备份 | [PDF.js](https://github.com/mozilla/pdf.js)、[Canvas](https://github.com/Brooooooklyn/canvas)、[fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser)、[JSZip](https://github.com/Stuk/jszip) |
+| PDF.js、@napi-rs/canvas、fast-xml-parser、JSZip | PDF 阅读与提取（含 Adobe CMap 表，附带 cmaps/LICENSE）、几何对象、DOCX 识别和 ZIP 备份 | [PDF.js](https://github.com/mozilla/pdf.js)、[Canvas](https://github.com/Brooooooklyn/canvas)、[fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser)、[JSZip](https://github.com/Stuk/jszip) |
 
 生产目录保留依赖自带的许可和声明文件。Windows 版位于安装目录下的 `node_modules`，Mac 版位于 `Contents/Resources/runtime/node_modules`，安卓 APK 位于 `assets/runtime.zip` 内的 `node_modules`。构建工具和运行文件的准备过程见[生产目录生成脚本](quiz-site/scripts/stage.mjs)。

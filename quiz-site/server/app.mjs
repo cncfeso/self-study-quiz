@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
+import { pdfCMaps } from './pdf-resources.mjs';
 import rateLimit from '@fastify/rate-limit';
 import { Worker } from 'node:worker_threads';
 import { randomBytes } from 'node:crypto';
@@ -1585,6 +1586,12 @@ export async function createApp(service, { dist, https, nativeKey, aiCall = call
     const part = await req.file({ limits: { fileSize: 200 * 1024 * 1024 } });
     if (!part) fail('请选择整站备份');
     return restoreBackup(service, await part.toBuffer());
+  });
+  await app.register(fastifyStatic, {
+    root: pdfCMaps,
+    prefix: '/pdf-cmaps/',
+    decorateReply: false,
+    allowedPath: (name) => /^\/?[\w-]+\.bcmap$/.test(name),
   });
   if (dist && existsSync(path.join(dist, 'index.html'))) {
     await app.register(fastifyStatic, { root: dist, prefix: '/', index: ['index.html'] });
