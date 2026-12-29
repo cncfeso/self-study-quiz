@@ -15,7 +15,7 @@ sed "s/VERSION_HERE/$version/g" "$root/macos/Info.plist" > "$app/Contents/Info.p
 plutil -lint "$app/Contents/Info.plist"
 
 for cpu in arm64 x86_64; do
-  xcrun swiftc -swift-version 5 -O -target "$cpu-apple-macosx14.0" \
+  xcrun swiftc -parse-as-library -swift-version 5 -O -target "$cpu-apple-macosx14.0" \
     -framework AppKit -framework WebKit "$root/macos/main.swift" -o "$tmp/Quiz-$cpu"
 done
 lipo -create "$tmp/Quiz-arm64" "$tmp/Quiz-x86_64" -output "$bin/Quiz"

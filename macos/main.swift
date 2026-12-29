@@ -267,7 +267,7 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         if (!me.user.localOnly || me.user.role !== 'admin') throw Error('local setup');
         const bank = await api('/banks','POST',{name:'Installation check'});
         const q = await api('/banks/'+bank.id+'/questions','POST',
-            {type:'judge',stem:'两个月有两个月吗？',answer:['true'],options:[]});
+            {type:'judge',stem:'一小时等于六十分钟。',answer:['true'],options:[]});
         const session = await api('/practices','POST',{questionIds:[q.id],count:1});
         const path = '/practices/'+session;
         await api(path+'/draft','PUT',{questionId:q.id,revision:1,selected:['true']});
@@ -337,8 +337,13 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     }
 }
 
-let application = NSApplication.shared
-let delegate = QuizApp()
-application.setActivationPolicy(.regular)
-application.delegate = delegate
-application.run()
+@main
+struct Main {
+    @MainActor static func main() {
+        let application = NSApplication.shared
+        let delegate = QuizApp()
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
