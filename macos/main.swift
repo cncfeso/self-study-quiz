@@ -275,7 +275,15 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         if (!p.results[q.id].correct) throw Error('grade');
         const backup = await api('/admin/backups','POST');
         const zip = await fetch('/api/v1/admin/backups/'+backup.id);
-        if (!zip.ok || (await zip.arrayBuffer()).byteLength < 100) throw Error('backup');
+        const archive = await zip.blob();
+        if (!zip.ok || archive.size < 100) throw Error('backup');
+        const data = new FormData();
+        data.append('file', archive, 'test.zip');
+        const restored = await fetch('/api/v1/admin/restore?confirm=RESTORE', {
+            method:'POST', headers:{'X-Quiz-Request':'1'}, body:data
+        });
+        if (!restored.ok || !(await api(path)).results[q.id].correct) throw Error('restore');
+        if ((await api('/admin/backups')).length) throw Error('unexpected backup records');
         return true;
         """
         browser.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { [weak self] result in
@@ -283,7 +291,7 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             switch result {
             case .success(let value):
                 if (value as? Bool) == true {
-                    print("WKWebView OK: automatic workspace, bank, quiz, grading and backup")
+                    print("WKWebView OK: automatic workspace, bank, quiz, grading, backup and restore")
                     self.stop()
                     exit(0)
                 }

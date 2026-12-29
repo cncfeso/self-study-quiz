@@ -59,6 +59,20 @@ name="self-study-quiz-$version-macos-universal.pkg"
 pkgbuild --component "$app" --install-location /Applications \
   --identifier com.cncfeso.selfstudyquiz.pkg --version "$version" "$tmp/component.pkg"
 productbuild --synthesize --package "$tmp/component.pkg" "$tmp/Distribution"
-sed -i '' -e 's|<title>.*</title>|<title>自主刷题</title>|' "$tmp/Distribution"
+# Synthesized distributions may omit the title entirely. Preserve productbuild's
+# universal architecture declarations and prevent installation on older systems.
+node --input-type=commonjs - "$tmp/Distribution" <<'JS'
+const fs = require('node:fs');
+const file = process.argv[2];
+let xml = fs.readFileSync(file, 'utf8');
+if (!xml.includes('<installer-gui-script ') || !xml.includes('arm64') || !xml.includes('x86_64'))
+  throw new Error('Invalid universal installer metadata');
+xml = xml.replace(/<title>[^<]*<\/title>/, '').replace(
+  /<installer-gui-script [^>]*>/,
+  '$&\n    <title>自主刷题</title>\n    <volume-check><allowed-os-versions>' +
+  '<os-version min="14.0"/></allowed-os-versions></volume-check>'
+);
+fs.writeFileSync(file, xml);
+JS
 productbuild --distribution "$tmp/Distribution" --package-path "$tmp" "$out/$name"
 shasum -a 256 "$out/$name"
