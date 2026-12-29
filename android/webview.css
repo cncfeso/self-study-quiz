@@ -1,0 +1,86 @@
+/* Keep the input rules independent of selector lists inside :not() and :is(). */
+.legacy-fields input:not([type='radio']):not([type='checkbox']):not([type='file']):not(.amount),
+.legacy-fields select,
+.legacy-fields textarea {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  font-weight: 400;
+}
+.legacy-fields input.amount {
+  min-height: 44px;
+  min-width: 0;
+}
+.legacy-fields label > input:not([type='radio']):not([type='checkbox']):not([type='file']),
+.legacy-fields label > select,
+.legacy-fields label > textarea {
+  margin-top: 6px;
+}
+.legacy-spacing .brand img,
+.legacy-spacing .check-line input,
+.legacy-spacing .choice-chip input,
+.legacy-spacing button > svg:first-child,
+.legacy-spacing .button > svg:first-child {
+  margin-right: 5px;
+}
+.legacy-spacing button > svg:only-child {
+  margin-right: 0;
+}
+.legacy-spacing .option-letter {
+  margin-right: 12px;
+}
+.legacy-spacing .stack > * + *,
+.legacy-spacing .editor-fields > * + *,
+.legacy-spacing .settings-layout > * + *,
+.legacy-spacing .form-card form > * + *,
+.legacy-spacing .settings-grid > * + *,
+.legacy-spacing .import-summary > .row {
+  margin-top: 14px;
+}
+.legacy-spacing .import-summary > p > * {
+  margin-right: 9px;
+  margin-bottom: 4px;
+}
+.legacy-spacing .row > * + *,
+.legacy-spacing .field .row .segments > button + button {
+  margin-left: 6px;
+}
+.legacy-spacing .sticky-editor-actions > * + * {
+  margin-left: 2px;
+}
+.legacy-spacing .pdf-view .row > * {
+  margin-bottom: 6px;
+}
+.legacy-spacing .app-bar nav a svg {
+  margin-bottom: 4px;
+}
+@supports not (height: 100dvh) {
+  .toast {
+    max-height: 35vh;
+  }
+  .modal {
+    max-height: 90vh;
+  }
+  .answer-numbers {
+    max-height: 45vh;
+  }
+  .auth {
+    min-height: 100vh;
+  }
+  @media (max-width: 760px) {
+    .study .question-workspace {
+      min-height: calc(100vh - 63px);
+    }
+  }
+}
+@supports not (width: min(100%, 600px)) {
+  .modal {
+    width: 100%;
+    max-width: 580px;
+  }
+  .toast {
+    width: 92%;
+  }
+}

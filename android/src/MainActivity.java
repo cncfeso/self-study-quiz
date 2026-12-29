@@ -17,6 +17,8 @@ import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URL;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
     private static final int PICK = 400, SAVE = 401;
@@ -45,6 +47,7 @@ public final class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("正在打开自主刷题…");
         title.setTextSize(16);
+        title.setGravity(Gravity.CENTER);
         title.setTextColor(0xff354461);
         splash.addView(title);
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
@@ -97,6 +100,10 @@ public final class MainActivity extends Activity {
         web = new WebView(this);
         root.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
         WebSettings settings = web.getSettings();
+        // Old WebView GPU compositors can display stale tiles after the route changes.
+        Matcher engine = Pattern.compile("\\bChrome/(\\d{1,3})\\.").matcher(settings.getUserAgentString());
+        if (engine.find() && Integer.parseInt(engine.group(1)) < 75)
+            web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -243,7 +250,7 @@ public final class MainActivity extends Activity {
                 + "const quit=document.querySelector('.focus-header button');if(quit){quit.click();return true}"
                 + "if(location.pathname==='/')return false;"
                 + "if(document.body.dataset.closeWarning&&!confirm(document.body.dataset.closeWarning))return true;"
-                + "if(history.state?.idx>0){history.back();return true}"
+                + "if(history.state&&history.state.idx>0){history.back();return true}"
                 + "const home=document.querySelector('nav a[href=\"/\"]');if(home){home.click();return true}"
                 + "return false})()", value -> {
             if ("false".equals(value)) moveTaskToBack(true);

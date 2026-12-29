@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Windows | [下载 EXE](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-windows-x64-setup.exe) | Windows 10 / 11 x64，内含 WebView2 离线安装程序 |
 | Mac | [下载通用 PKG](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-macos-universal.pkg) | macOS 14 及以上，Apple 芯片与 Intel 共用 |
-| Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-android.apk) | Android 8.0 及以上，使用较新的系统 WebView，支持 ARM64、ARMv7 和 x86_64 |
+| Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-android.apk) | Android 8.0 及以上，系统 WebView 69 或更新版本，支持 ARM64、ARMv7 和 x86_64 |
 
 [图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/Self-Study-Quiz-2.1.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/QuizSample.zip) · [SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.1.0)
 

@@ -1,0 +1,9 @@
+{
+  "name": "quiz-android-webview",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "core-js": "3.52.0"
+  }
+}

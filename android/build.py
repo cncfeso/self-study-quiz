@@ -45,7 +45,8 @@ def sha256(path):
 def runtime_zip(runtime, work):
     if json.loads((runtime / 'package.json').read_text('utf8'))['version'] != VERSION:
         raise ValueError('Runtime version mismatch')
-    for name in ('server/index.mjs', 'dist/index.html', 'node_modules/fastify/package.json'):
+    for name in ('server/index.mjs', 'dist/index.html', 'dist/LICENSE-core-js.txt',
+                 'node_modules/fastify/package.json', 'node_modules/pdfjs-dist/cmaps/UniGB-UCS2-H.bcmap'):
         if not (runtime / name).is_file():
             raise ValueError('Missing ' + name)
     out = work / 'runtime.zip'
