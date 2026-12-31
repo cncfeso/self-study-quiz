@@ -11,6 +11,6 @@
 | morphdom、Lucide | 页面局部更新和界面图标 | [morphdom](https://github.com/patrick-steele-idem/morphdom)、[Lucide](https://lucide.dev/)。分别见 `LICENSE-morphdom.txt`、`LICENSE-lucide.txt`。 |
 | core-js | Android 系统 WebView 兼容处理 | [core-js](https://github.com/zloirock/core-js)，见 `LICENSE-core-js.txt`。 |
 | Android NDK r29 | Android 本地库编译与链接 | [Android NDK](https://developer.android.com/ndk/downloads)，见 APK 内 `assets/notices/android-ndk.txt`。 |
-| Microsoft Edge WebView2 | Windows 内嵌浏览器和离线运行时 | [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33) 与 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。安装目录含 `WebView2-LICENSE.txt` 与 `WebView2-NOTICE.txt`。 |
+| Microsoft Edge WebView2 | Windows 内嵌浏览器、引导程序或离线运行时 | [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33) 与 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。安装目录含 `WebView2-LICENSE.txt` 与 `WebView2-NOTICE.txt`。 |
 
 页面资源和相应声明位于 Windows 安装目录的 `dist`、macOS 应用的 `Contents/Resources/runtime/dist`，以及 Android APK 的 `assets/runtime.zip` 内的 `dist`。Node.js、Vite 仅用于构建和测试。

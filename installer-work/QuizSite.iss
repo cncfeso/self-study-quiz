@@ -10,11 +10,21 @@
 #ifndef TestMode
   #define TestMode 0
 #endif
-#if TestMode
-  #define InstallerId "QuizSite.Isolated.InstallerQA"
-  #define ProductName "自主刷题安装验收"
+#ifdef Lightweight
+  #define WebViewFileName "MicrosoftEdgeWebview2Setup.exe"
+  #define SetupKind "轻量安装程序"
+  #define SetupInfo "轻量安装须知.txt"
 #else
-  #define InstallerId "QuizSite.Local.Windows"
+  #define WebViewFileName "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+  #define SetupKind "安装程序"
+  #define SetupInfo "安装须知.txt"
+#endif
+; Values passed through ISCC /D are strings, including the nonempty string "0".
+#if Int(TestMode)
+  #define InstallerId "QuizSite.Isolated.InstallerQA.v2"
+  #define ProductName "自主刷题安装测试"
+#else
+  #define InstallerId "{code:ResolveInstallerId}"
   #define ProductName "自主刷题"
 #endif
 
@@ -42,21 +52,26 @@ MinVersion=10.0
 WizardStyle=modern
 WizardSizePercent=110
 ShowLanguageDialog=no
+UsePreviousLanguage=no
 OutputDir={#BuildOutput}
-OutputBaseFilename=自主刷题-{#AppVersion}-Windows-安装程序
+OutputBaseFilename=自主刷题-{#AppVersion}-Windows-{#SetupKind}
+#ifdef Lightweight
+Compression=lzma2/ultra64
+#else
 Compression=lzma2/fast
+#endif
 SolidCompression=yes
 UninstallDisplayIcon={app}\自主刷题.exe
 UninstallDisplayName={#ProductName}
 SetupIconFile=quiz.ico
 DisableWelcomePage=no
-InfoBeforeFile=安装须知.txt
+InfoBeforeFile={#SetupInfo}
 CloseApplications=no
 RestartApplications=no
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
 VersionInfoVersion={#AppVersion}.0
-VersionInfoDescription=自主刷题桌面版安装程序
+VersionInfoDescription=自主刷题桌面版{#SetupKind}
 VersionInfoProductName=自主刷题
 ChangesAssociations=no
 
@@ -83,7 +98,7 @@ Type: dirifempty; Name: "{app}\.runtime"; Check: LegacyInstallation
 Type: files; Name: "{app}\package.json"; Check: LegacyInstallation
 
 [Files]
-Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
+Source: "{#WebViewBootstrapper}"; DestName: "{#WebViewFileName}"; Flags: dontcopy nocompression
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,.private\*,*.pid,*.map,*.sqlite,*.log,*.pem,*.key"
 
 [Icons]
@@ -98,6 +113,23 @@ Filename: "{app}\自主刷题.exe"; Description: "打开自主刷题"; Flags: no
 [Code]
 var
   WasLegacy: Boolean;
+#if !Int(TestMode)
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
+  CurrentId = 'QuizSite.Local.Windows';
+  PreviousId = 'QuizSite.Isolated.InstallerQA';
+
+function ResolveInstallerId(Param: String): String;
+begin
+  { Some earlier public installers used the old test ID. Keep their directory,
+    shortcuts and uninstall log together when upgrading an existing install. }
+  Result := CurrentId;
+  if not RegKeyExists(HKCU, UninstallKey + CurrentId + '_is1') and
+     RegKeyExists(HKCU, UninstallKey + PreviousId + '_is1') then
+    Result := PreviousId;
+end;
+#endif
+
 function LegacyInstallation(): Boolean;
 begin
   Result := WasLegacy;
@@ -114,7 +146,7 @@ begin
   Launcher := ExpandConstant('{app}\自主刷题.exe');
   if not FileExists(Launcher) then exit;
   Params := '--stop --quiet';
-#if TestMode
+#if Int(TestMode)
   DataOverride := GetEnv('QUIZ_DATA_DIR');
   if DataOverride <> '' then Params := Params + ' --data-dir "' + DataOverride + '"';
 #endif
@@ -133,12 +165,21 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var ExitCode: Integer;
 begin
-  if not HasWebView2() then begin
-    ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
-    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or not HasWebView2() then begin
+  if HasWebView2() then
+    Log('WebView2 detected. Skipping runtime setup.')
+  else begin
+    Log('WebView2 missing. Running {#WebViewFileName}.');
+    ExtractTemporaryFile('{#WebViewFileName}');
+    if not Exec(ExpandConstant('{tmp}\{#WebViewFileName}'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or not HasWebView2() then begin
+      Log(Format('WebView2 unavailable after setup. Code: %d', [ExitCode]));
+#ifdef Lightweight
+      Result := '未能安装 Microsoft Edge WebView2。请连接网络后重试，或从自主刷题 GitHub 发布页下载 Windows 完整离线包。';
+#else
       Result := '需要 Microsoft Edge WebView2 运行时。请确认磁盘空间充足并重试安装。';
+#endif
       exit;
     end;
+    Log('WebView2 installed.');
   end;
   Result := '';
   WasLegacy := FileExists(ExpandConstant('{app}\自主刷题.exe')) and

@@ -4,8 +4,9 @@
   [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version,
   [switch]$TestMode,
   [Parameter(Mandatory=$true)][string]$WebViewSdk,
-  [Parameter(Mandatory=$true)][string]$WebViewBootstrapper,
-  [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$SigningThumbprint
+  [Alias('WebViewOfflineInstaller')][string]$WebViewBootstrapper,
+  [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$SigningThumbprint,
+  [string]$WebViewOnlineBootstrapper
 )
 $ErrorActionPreference='Stop'
 $taskSource=[IO.Path]::GetFullPath($PayloadDir)
@@ -26,6 +27,28 @@ if ($SigningThumbprint) {
 }
 if(Get-ChildItem -LiteralPath $taskSource -Attributes ReparsePoint -Force -Recurse){throw '构建文件中不能包含目录链接。'}
 if(Test-Path -LiteralPath (Join-Path $taskSource 'data')){throw '构建 payload 中含 data。请只准备程序文件，避免将个人数据打包分享。'}
+# The original -WebViewBootstrapper parameter selects the offline installer.
+$packages = @()
+if ($WebViewOnlineBootstrapper) {
+  $packages += @{ Source=$WebViewOnlineBootstrapper; Kind='轻量安装程序'; Online=$true }
+}
+if ($WebViewBootstrapper) {
+  $packages += @{ Source=$WebViewBootstrapper; Kind='安装程序'; Online=$false }
+}
+if (!$packages.Count) {throw '请提供 WebViewOnlineBootstrapper 或 WebViewOfflineInstaller。'}
+foreach ($package in $packages) {
+  $runtime = Get-Item -LiteralPath $package.Source
+  $signature = Get-AuthenticodeSignature -LiteralPath $runtime.FullName
+  if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
+      $runtime.VersionInfo.OriginalFilename -ne 'MicrosoftEdgeUpdateSetup.exe') {
+    throw "WebView2 安装文件或微软签名无效：$($runtime.Name)"
+  }
+  # Both Microsoft installers share the same PE metadata. Reject an accidental swap.
+  if ($package.Online -ne ($runtime.Length -lt 32MB)) {
+    throw "WebView2 安装文件与所选分发模式不符：$($runtime.Name)"
+  }
+  $package.Source=$runtime.FullName
+}
 $taskStage=Join-Path $PSScriptRoot ('stage-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($taskStage)|Out-Null
 try {
@@ -39,8 +62,6 @@ try {
    Copy-Item -LiteralPath $source -Destination $taskStage
   }
   foreach($txt in @('LICENSE.txt','NOTICE.txt')){Copy-Item -LiteralPath (Join-Path $WebViewSdk $txt) -Destination (Join-Path $taskStage "WebView2-$txt")}
-  $signature=Get-AuthenticodeSignature -LiteralPath $WebViewBootstrapper
-  if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,'){throw 'WebView2 安装引导程序签名无效'}
   & $taskCsc /nologo /codepage:65001 "/reference:$taskStage\Microsoft.Web.WebView2.Core.dll" "/reference:$taskStage\Microsoft.Web.WebView2.WinForms.dll"  /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/win32icon:$PSScriptRoot\quiz.ico" "/win32manifest:$PSScriptRoot\launcher.manifest" "/out:$taskStage\自主刷题.exe" (Join-Path $PSScriptRoot 'Launcher.cs')
   if($LASTEXITCODE -ne 0){throw '启动器编译失败'}
   $launcher = Get-Item -LiteralPath (Join-Path $taskStage '自主刷题.exe')
@@ -53,15 +74,20 @@ try {
   }
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用说明.html') -Destination $taskStage
   $taskMode=if($TestMode){1}else{0}
-  & $taskCompiler /Q @compilerSigning "/DWebViewBootstrapper=$WebViewBootstrapper" "/DPayloadDir=$taskStage" "/DBuildOutput=$taskOutput" "/DAppVersion=$Version" "/DTestMode=$taskMode" (Join-Path $PSScriptRoot 'QuizSite.iss')
-  if($LASTEXITCODE -ne 0){throw '安装程序构建失败'}
-  $taskExe=Join-Path $taskOutput "自主刷题-$Version-Windows-安装程序.exe"
-  $taskFile=Get-Item -LiteralPath $taskExe
-  if ($SigningThumbprint -and (Get-AuthenticodeSignature -LiteralPath $taskExe).SignerCertificate.Thumbprint -ne $SigningThumbprint) {
-    throw '安装程序签名与指定证书不一致。'
+  # Compile from the same signed files so the app installed by either EXE is identical.
+  foreach ($package in $packages) {
+    $variant = @()
+    if ($package.Online) { $variant = @('/DLightweight=1') }
+    & $taskCompiler /Q @compilerSigning @variant "/DWebViewBootstrapper=$($package.Source)" "/DPayloadDir=$taskStage" "/DBuildOutput=$taskOutput" "/DAppVersion=$Version" "/DTestMode=$taskMode" (Join-Path $PSScriptRoot 'QuizSite.iss')
+    if($LASTEXITCODE -ne 0){throw '安装程序构建失败'}
+    $taskExe=Join-Path $taskOutput "自主刷题-$Version-Windows-$($package.Kind).exe"
+    $taskFile=Get-Item -LiteralPath $taskExe
+    if ($SigningThumbprint -and (Get-AuthenticodeSignature -LiteralPath $taskExe).SignerCertificate.Thumbprint -ne $SigningThumbprint) {
+      throw '安装程序签名与指定证书不一致。'
+    }
+    $taskHash=(Get-FileHash -LiteralPath $taskExe -Algorithm SHA256).Hash
+    Write-Output ([pscustomobject]@{Installer=$taskExe;SHA256=$taskHash;Bytes=$taskFile.Length;TestMode=[bool]$TestMode;Lightweight=$package.Online;Signer=$SigningThumbprint})
   }
-  $taskHash=(Get-FileHash -LiteralPath $taskExe -Algorithm SHA256).Hash
-  Write-Output ([pscustomobject]@{Installer=$taskExe;SHA256=$taskHash;Bytes=$taskFile.Length;TestMode=[bool]$TestMode;Signer=$SigningThumbprint})
 } finally {
   $folder = Get-Item -LiteralPath $taskStage -Force
   if ($folder.Parent.FullName -ne (Resolve-Path -LiteralPath $PSScriptRoot).Path -or

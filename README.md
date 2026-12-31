@@ -6,11 +6,14 @@
 
 | 设备 | 安装包 | 适用范围 |
 | --- | --- | --- |
-| Windows | [下载 EXE](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-windows-x64-setup.exe) | Windows 10 / 11 x64，内含 WebView2 离线安装程序 |
+| Windows | **[轻量包 · 11.66 MB](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-windows-x64-light-setup.exe)**（推荐） | Windows 10 / 11 x64。已有 WebView2 可离线安装，缺少时自动联网补装 |
+| Windows | [完整离线包 · 306.8 MB](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-windows-x64-setup.exe) | 同一版本，适合缺少 WebView2 且无法联网的电脑 |
 | Mac | [下载通用 PKG](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-macos-universal.pkg) | macOS 14 及以上，Apple 芯片与 Intel 共用 |
 | Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-android.apk) | Android 8.0 及以上，系统 WebView 69 或更新版本，支持 ARM64、ARMv7 和 x86_64 |
 
-[图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/Self-Study-Quiz-3.0.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/QuizSample.zip) · [SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v3.0.0)
+[图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/Self-Study-Quiz-3.0.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/QuizSample.zip) · [轻量包校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-windows-x64-light-setup.exe.sha256) · [其他文件校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v3.0.0)
+
+两个 Windows 包安装的应用文件完全相同，日常刷题均可离线使用。已安装 3.0.0 的用户无需重装。
 
 Windows 版采用 `cncfeso` 自签名证书，系统可能提示未知发布者。Mac 版应用已作本地签名，安装包没有 Developer ID 签名和 Apple 公证，首次安装可能需要[在系统设置中确认](https://support.apple.com/zh-cn/102445)。Android 版已签名，安装时可能提示允许当前来源。请从本仓库下载，核对来源和校验值。
 

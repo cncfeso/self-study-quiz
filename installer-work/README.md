@@ -10,9 +10,11 @@
 - MSVC x64、Windows SDK、Rust 1.101.0（MSVC 工具链）、Python 3.12 或更高版本。
 - [Inno Setup 6](https://jrsoftware.org/isinfo.php)，本次使用 6.7.3。将构建工具安装到此目录下的 `tools\InnoSetup`，确认其中有 `ISCC.exe`。
 - 解开 [Microsoft.Web.WebView2 1.0.4443.33 NuGet 包](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33)，保留原有的 lib、runtimes、LICENSE.txt 和 NOTICE.txt。
-- [Microsoft Edge WebView2 Evergreen Standalone Installer x64](https://go.microsoft.com/fwlink/p/?LinkId=2124701) 的官方签名版本。安装时仅在缺少 WebView2 运行时的情况下执行。
+- 轻量包使用 [WebView2 Evergreen Bootstrapper](https://go.microsoft.com/fwlink/p/?LinkId=2124703)，完整离线包使用 [Evergreen Standalone Installer x64](https://go.microsoft.com/fwlink/p/?LinkId=2124701)。根据需要准备一种或两种微软签名的安装文件。
 
-工具和 SDK 在构建机单独准备，不随源码提交。构建脚本会检查 SDK 和 WebView2 离线安装程序的签名。主程序、安装程序和卸载程序的发布者均为 `cncfeso`。
+两种安装包都会先检查系统和当前用户的 WebView2 运行时。检测到已安装就跳过。缺少时，轻量包才需要联网补装，完整包直接从内置文件安装。若补装后仍未检测到运行时，安装程序会在关闭旧应用或替换文件前退出。详见 [WebView2 分发说明](https://learn.microsoft.com/zh-cn/microsoft-edge/webview2/concepts/distribution)。
+
+工具和 SDK 在构建机单独准备，不随源码提交。构建脚本会检查 SDK 和 WebView2 安装文件的微软签名。主程序、安装程序和卸载程序的发布者均为 `cncfeso`。
 
 ## 构建步骤
 
@@ -32,12 +34,15 @@ $build = @{
     OutputDir = $out
     Version = '3.0.0'
     WebViewSdk = "$tools\webview-sdk"
-    WebViewBootstrapper = "$tools\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    WebViewOnlineBootstrapper = "$tools\MicrosoftEdgeWebview2Setup.exe"
+    WebViewOfflineInstaller = "$tools\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
 }
 .\installer-work\Build-Installer.ps1 @build
 ```
 
-准备脚本根据锁文件编译 Rust 服务和 WebAssembly 页面，核对 PDFium 文件，构建脚本再编译桌面窗口并调用 Inno Setup。完成后自动移除本次窗口编译暂存目录。上例的 `$payload` 是临时构建输入，可在完成全部验收后清理。输出目录只需要分发一个安装程序 EXE。脚本返回文件路径、大小、SHA-256 和是否为验收构建。
+准备脚本根据锁文件编译 Rust 服务和 WebAssembly 页面，核对 PDFium 文件，构建脚本再编译桌面窗口并调用 Inno Setup。完成后自动移除本次窗口编译暂存目录。上例的 `$payload` 是临时构建输入，可在完成全部验收后清理。
+
+同时传入两个 WebView2 参数时，两个 EXE 共用同一份已编译的程序文件，只需任选一个安装。只传入其中一个参数即可单独构建对应的安装包。旧参数名 `WebViewBootstrapper` 仍指向完整离线包。脚本返回每个安装包的路径、字节数、SHA-256、是否为轻量包和是否为验收构建。
 
 ## 发布签名
 
@@ -54,8 +59,9 @@ $build.SigningThumbprint = $env:QUIZ_SIGNING_THUMBPRINT
 
 ## 安装与验收
 
-- 正式安装标识为 `QuizSite.Local.Windows`。默认安装到 `%LOCALAPPDATA%\Programs\自主刷题`。不需要管理员权限，不设置开机自启。
+- 全新安装标识为 `QuizSite.Local.Windows`。默认安装到 `%LOCALAPPDATA%\Programs\自主刷题`。不需要管理员权限，不设置开机自启。
+- 部分历史发行包使用了 `QuizSite.Isolated.InstallerQA` 标识。覆盖安装会沿用已有的标识、目录和卸载记录，系统中显示为「自主刷题」。
 - 个人数据在 `%LOCALAPPDATA%\自主刷题\data`。关闭窗口会停止本机服务。升级和卸载只处理软件本身，保留数据。
 - 启动器以数据目录为单位检查单实例，重复运行时唤起同一窗口。默认在 127.0.0.1 上从 3210 端口开始选择可用端口，局域网共享由管理员主动开启。
-- 验收时用独立输出目录和 `-TestMode`，其标识是 `QuizSite.Isolated.InstallerQA`。在启动验收安装程序、应用和卸载程序前都应设置独立的 `QUIZ_DATA_DIR`，并把安装位置指向测试专用目录。
+- 验收时用独立输出目录和 `-TestMode`，其标识是 `QuizSite.Isolated.InstallerQA.v2`。在启动验收安装程序、应用和卸载程序前都应设置独立的 `QUIZ_DATA_DIR`，并把安装位置指向测试专用目录。
 - 为隔离测试提供 `--background`、`--data-dir`、`--status` 和 `--stop --quiet`。检查空白安装、覆盖升级、桌面与开始菜单、关闭窗口、卸载、重装、跨版本旧数据和后台进程退出。不得分发带 TestMode 的文件。
