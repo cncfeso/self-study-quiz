@@ -914,3 +914,215 @@ fn importing_in_stages_does_not_duplicate_a_published_question() {
     assert!(db.get("candidates", "x").unwrap()["published"].is_string());
     assert_eq!(db.all("questions").unwrap().len(), 1);
 }
+
+#[test]
+fn statistics_separate_first_review_repeat_skips_and_exam_duration() {
+    let (mut db, _dir) = fixture();
+    for id in ["a", "b", "c"] {
+        db.put("questions", q(id)).unwrap();
+    }
+    attempt_one(&db, "a", "B", "guess", "1");
+    attempt_one(&db, "a", "A", "certain", "2");
+    attempt(&db, "u", &q("b"), &json!({"duration":4}), "practice", "3").unwrap();
+    db.set_time(db.now() + DAY);
+    attempt_one(&db, "a", "A", "certain", "4");
+    attempt(
+        &db,
+        "u",
+        &q("c"),
+        &json!({"selected":["A"],"duration":999}),
+        "exam",
+        "5",
+    )
+    .unwrap();
+    let result = get(&db, "stats");
+    assert_eq!(result["first"], json!({"total":2,"correct":1}));
+    assert_eq!(result["review"], json!({"total":1,"correct":1}));
+    assert_eq!(result["todayDone"], 2);
+    assert_eq!(result["duration"], 34);
+    assert_eq!(result["days"], 2);
+    assert_eq!(result["learned"], 2);
+    assert_eq!(result["total"], 3);
+    assert_eq!(result["chapters"][0]["attempted"], 2);
+    assert_eq!(result["chapters"][0]["correct"], 1);
+    assert_eq!(
+        get(&db, "reviews?overview=1")["unanswered"],
+        get(&db, "unanswered")
+    );
+    assert_eq!(get(&db, "unanswered").as_array().unwrap().len(), 1);
+}
+#[test]
+fn archived_or_revoked_banks_pause_reviews_without_losing_attempts() {
+    let (db, _dir) = fixture();
+    let shared = json!({"id":"shared","owner":"v","shared":["u"],"name":"共享题库"});
+    db.put("banks", shared.clone()).unwrap();
+    let shared_q = q("shared-q").patch(json!({"parent":"shared","owner":"v","order":1}));
+    db.put("questions", shared_q.clone()).unwrap();
+    db.put("questions", q("owned-q").patch(json!({"order":2})))
+        .unwrap();
+    let scope = json!({"bankIds":["b","shared"],"random":false});
+    assert_eq!(post(&db, "practices/preview", scope.clone())["total"], 2);
+    let p = post(&db, "practices", scope.clone());
+    let path = format!("practices/{}", text(&p));
+    let first = get(&db, &path);
+    assert_eq!(first["questions"][0].id(), "shared-q");
+    put(
+        &db,
+        &format!("{path}/draft"),
+        json!({"questionId":"shared-q","selected":["B"],"revision":1}),
+    );
+    let result = post(&db, &format!("{path}/submit"), json!({"finish":true}));
+    let attempt = &result["results"]["shared-q"];
+    assert!(!attempt.yes("correct"));
+    let endpoint = "questions/shared-q/ai-explanations";
+    let answer = json!({"attemptId":attempt.id(),"text":"已保存的解答"});
+    post(&db, endpoint, answer.clone());
+    for update in [json!({"archived":true}), json!({"shared":[]})] {
+        db.put("banks", shared.clone().patch(update)).unwrap();
+        assert_eq!(post(&db, "practices/preview", scope.clone())["total"], 1);
+        assert_eq!(get(&db, "stats")["paused"], 1);
+        assert!(get(&db, "reviews")[0].yes("paused"));
+        assert_eq!(
+            post(&db, &format!("{endpoint}/reveal"), V::Null)["items"][0]["text"],
+            answer["text"]
+        );
+        assert_eq!(get(&db, &path)["results"]["shared-q"], *attempt);
+    }
+}
+#[test]
+fn saved_reply_uses_the_attempt_version_and_never_an_incomplete_group() {
+    let (db, _dir) = fixture();
+    let old = attempt_one(&db, "x", "A", "certain", "past");
+    let revised = q("x").patch(json!({"version":2,"stem":"已修改的题目"}));
+    db.put("questions", revised.clone()).unwrap();
+    let path = "questions/x/ai-explanations";
+    let text = "<strong>普通文本</strong>";
+    let req = json!({"attemptId":old.id(),"text":text});
+    assert!(api(
+        &db,
+        "u",
+        "POST",
+        path,
+        req.clone().patch(json!({"text":" \n "}))
+    )
+    .is_err());
+    assert_eq!(post(&db, path, req)["entry"]["questionVersion"], 1);
+    let newer = attempt(
+        &db,
+        "u",
+        &revised,
+        &json!({"selected":["A"]}),
+        "practice",
+        "new",
+    )
+    .unwrap();
+    let hidden = json!({"id":"group","owner":"u","feedback":"group","status":"active","results":{"x":newer}});
+    db.put("practices", hidden.clone()).unwrap();
+    let req = json!({"attemptId":newer.id(),"text":text});
+    assert!(api(&db, "u", "POST", path, req.clone()).is_err());
+    db.put("practices", hidden.patch(json!({"status":"completed"})))
+        .unwrap();
+    assert_eq!(post(&db, path, req)["entry"]["questionVersion"], 2);
+    let shown = post(&db, &format!("{path}/reveal"), V::Null);
+    assert_eq!(shown.n("count"), 2);
+    assert!(shown.arr("items").iter().all(|r| r["text"] == text));
+}
+
+#[test]
+fn question_order_preserves_inserted_copies() {
+    let (db, _dir) = fixture();
+    for (id, order) in [("copy", 1.01), ("next", 2.0), ("first", 1.0)] {
+        db.put("questions", q(id).patch(json!({"order":order})))
+            .unwrap();
+    }
+    let questions = select(&db, "u", &json!({"random":false}), false).unwrap();
+    assert_eq!(
+        questions.iter().map(Record::id).collect::<Vec<_>>(),
+        ["first", "copy", "next"]
+    );
+}
+
+#[test]
+#[ignore = "Opt-in release benchmark. Run pnpm bench from quiz-site."]
+fn benchmark_catalog() {
+    use std::time::Instant;
+    fn measured(repeat: u32, mut f: impl FnMut()) -> f64 {
+        let start = Instant::now();
+        for _ in 0..repeat {
+            f();
+        }
+        start.elapsed().as_secs_f64() * 1000. / f64::from(repeat)
+    }
+    let mut results: [[f64; 5]; 4] = [[0.; 5]; 4];
+    for run in 0..5 {
+        let (db, _dir) = fixture();
+        let now = db.now();
+        let questions = (0..3000)
+            .map(|i| {
+                q(&format!("q-{i}")).patch(json!({
+            "order":i,"chapter":format!("第{}章",i/30),"parent":format!("bank-{}",i/300),
+            "stem":format!("第 {} 题，请选择正确的选项。",i+1),
+            "options":(["A","B","C","D"]).map(|id|json!({"id":id,"text":format!("选项 {id}")}))
+        }))
+            })
+            .collect::<Vec<_>>();
+        db.tx(||{
+            for i in 0..10{db.put("banks",json!({"id":format!("bank-{i}"),"owner":"u","archived":false,"shared":[]}))?;}
+            for v in &questions{db.put("questions",v.clone())?;}
+            for i in 0..5000{
+                let v=&questions[300+i%2500];
+                db.put("attempts",json!({"id":format!("u:past-{i}"),"owner":"u","question":v,"parent":v.id(),"questionId":v.id(),
+                  "selected":["A"],"correct":true,"answered":true,"independent":true,"first":i<2500,"mode":"practice",
+                  "duration":10,"created":now-2*DAY+i as i64,"date":day(now-if i<2500{2*DAY}else{DAY})}))?;
+            }
+            for (i,paper) in questions.chunks(50).enumerate(){
+                let records=paper.iter().map(|q| json!({"question":q,"questionId":q.id(),"correct":true,"answered":true,"selected":["A"]})).collect::<Vec<_>>();
+                db.put("exams",json!({"id":format!("paper-{i}"),"owner":"u","status":"submitted","name":"历史考试","start":now-7200000,
+                 "deadline":now-3600000,"submitted":now-3600000,"total":50,"questions":paper,"answers":{},"results":records}))?;
+            }
+            Ok(())
+        }).unwrap();
+        let scope = json!({"bankIds":["bank-0"],"random":false,"count":300,"feedback":"group"});
+        post(&db, "practices/preview", scope.clone());
+        results[0][run] = measured(3, || {
+            assert_eq!(post(&db, "practices/preview", scope.clone())["total"], 300)
+        });
+        results[1][run] = measured(2, || assert_eq!(get(&db, "stats")["learned"], 2500));
+        results[2][run] = measured(10, || study::expire(&db).unwrap());
+        let id = post(&db, "practices", scope);
+        let mut practice = db.get("practices", text(&id)).unwrap();
+        for v in &questions[..300] {
+            practice["drafts"][v.id()] =
+                json!({"selected":["A"],"confidence":"certain","revision":1});
+        }
+        db.put("practices", practice).unwrap();
+        results[3][run] = measured(1, || {
+            let result = post(
+                &db,
+                &format!("practices/{}/submit", text(&id)),
+                json!({"finish":true}),
+            );
+            assert_eq!(result["status"], "completed");
+            assert_eq!(
+                result["results"]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .filter(|v| v.yes("first") && v.yes("correct"))
+                    .count(),
+                300
+            );
+        });
+    }
+    for (label, mut samples) in ["preview", "stats", "deadlineCheck", "grade300"]
+        .iter()
+        .zip(results)
+    {
+        let original = samples;
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "{label} median {:.3} ms, samples {original:.3?}",
+            samples[2]
+        );
+    }
+}

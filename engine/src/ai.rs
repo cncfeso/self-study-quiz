@@ -171,6 +171,13 @@ fn is_public(ip: IpAddr) -> bool {
         }
     }
 }
+fn model_error(e: reqwest::Error) -> Error {
+    if e.is_timeout() {
+        bad("模型请求超时，请手动重试")
+    } else {
+        bad("连接模型服务失败，请检查地址与网络")
+    }
+}
 pub struct Task {
     profile: V,
     key: String,
@@ -195,26 +202,22 @@ impl Task {
         if addrs.is_empty() || addrs.iter().any(|addr| !is_public(addr.ip())) {
             return fail("不允许请求本机、内网或保留地址；本地模型接入属于后续功能");
         }
-        let error = |e: reqwest::Error| {
-            if e.is_timeout() {
-                bad("模型请求超时，请手动重试")
-            } else {
-                bad("连接模型服务失败，请检查地址与网络")
-            }
-        };
         let client = reqwest::blocking::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .resolve_to_addrs(host, &addrs)
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(error)?;
+            .map_err(model_error)?;
+        self.complete(&client, url)
+    }
+    fn complete(&self, client: &reqwest::blocking::Client, url: Url) -> Result<V> {
         let response = client
             .post(url)
             .bearer_auth(&self.key)
             .json(&json!({"model":self.profile["model"],"messages":self.messages,"stream":false}))
             .send()
-            .map_err(error)?;
+            .map_err(model_error)?;
         let status = response.status();
         if status.is_redirection() {
             return fail("服务返回重定向，请直接填写最终服务地址");
@@ -331,5 +334,132 @@ mod tests {
         ] {
             assert!(base_url(s).is_err())
         }
+    }
+
+    // Use an ephemeral, local mock only for the transport. The production entry
+    // point above always requires a public HTTPS destination before sending.
+    fn mock_endpoint(code: &str, data: &str) -> (Url, std::thread::JoinHandle<V>) {
+        use std::io::{BufRead, BufReader, Write};
+        let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = Url::parse(&format!(
+            "http://{}/v1/chat/completions",
+            socket.local_addr().unwrap()
+        ))
+        .unwrap();
+        let response=format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",data.len());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = socket.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let lines = reader
+                .by_ref()
+                .lines()
+                .map_while(std::result::Result::ok)
+                .take_while(|s| !s.is_empty())
+                .map(|s| s.to_ascii_lowercase())
+                .collect::<Vec<_>>();
+            assert_eq!(lines[0], "post /v1/chat/completions http/1.1");
+            assert!(lines.iter().any(|s| s == "authorization: bearer synthetic"));
+            let size: usize = lines
+                .iter()
+                .find_map(|s| s.strip_prefix("content-length: "))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let mut bytes = vec![0; size];
+            reader.read_exact(&mut bytes).unwrap();
+            let request: V = serde_json::from_slice(&bytes).unwrap();
+            stream.write_all(response.as_bytes()).unwrap();
+            request
+        });
+        (address, server)
+    }
+    fn task(db: &Store, user: &V, path: &[&str], body: V) -> Task {
+        let c = Call {
+            method: "POST",
+            path,
+            query: &V::Null,
+            body: &body,
+            user,
+            session: "",
+            native: true,
+            local: true,
+            tls: false,
+            upload: None,
+        };
+        let Reply::Model(task) = route(db, &c).unwrap() else {
+            panic!("model task expected")
+        };
+        task
+    }
+    #[test]
+    fn compatible_service_sends_only_question_and_conversation_and_keeps_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Store::open(dir.path()).unwrap();
+        let user = json!({"id":"u"});
+        db.put("ai",json!({"id":"u","baseUrl":"https://example.invalid/v1","model":"test-model","secret":db.seal("synthetic").unwrap()})).unwrap();
+        db.put(
+            "attempts",
+            json!({"id":"u:demo","owner":"u","mode":"practice","questionId":"q",
+             "selected":["A"],"question":{"id":"q","type":"single","stem":"题干示例","version":7,
+             "answer":["B"],"options":[{"id":"A","text":"第一项"},{"id":"B","text":"第二项"}],
+             "sourceText":"private-source","media":[{"id":"private-png"}]}}),
+        )
+        .unwrap();
+        let work = task(
+            &db,
+            &user,
+            &["ai", "explain"],
+            json!({"attemptId":"u:demo","message":"这道题怎么理解？",
+            "history":[{"role":"assistant","content":"上条回复"},{"role":"system","content":"untrusted-role"}]}),
+        );
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let (url, worker) = mock_endpoint(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"示例讲解"}}],"usage":{"total_tokens":7}}"#,
+        );
+        let response = work.complete(&client, url).unwrap();
+        let req = worker.join().unwrap();
+        assert_eq!(req["model"], "test-model");
+        assert_eq!(req["stream"], false);
+        assert!(req["messages"][1].s("content").contains("题干示例"));
+        assert_eq!(req["messages"][2]["content"], "上条回复");
+        assert_eq!(req["messages"][3]["content"], "这道题怎么理解？");
+        for hidden in [
+            "private-source",
+            "private-png",
+            "untrusted-role",
+            "synthetic",
+        ] {
+            assert!(!req.to_string().contains(hidden));
+        }
+        let result = work.finish(&db, response).unwrap();
+        assert_eq!(result["text"], "示例讲解");
+        assert_eq!(result["questionVersion"], 7);
+        assert_eq!(result["usage"]["total_tokens"], 7);
+        let test = task(&db, &user, &["ai", "test"], V::Null);
+        let (url, worker) = mock_endpoint(
+            "401 Unauthorized",
+            r#"{"error":"untrusted-provider-message"}"#,
+        );
+        let err = test.complete(&client, url).unwrap_err();
+        assert!(!err.message().contains("untrusted-provider-message"));
+        assert!(err.message().contains("401"));
+        assert_eq!(worker.join().unwrap().arr("messages").len(), 1);
+        let old = db.get("ai", "u").unwrap();
+        db.put("ai", old.patch(json!({"model":"new-profile"})))
+            .unwrap();
+        test.finish(&db, json!({"text":"最近测试"})).unwrap();
+        assert!(db.get("ai", "u").unwrap()["tested"].is_null());
+        task(&db, &user, &["ai", "test"], V::Null)
+            .finish(&db, json!({"text":"成功"}))
+            .unwrap();
+        assert!(db.get("ai", "u").unwrap().n("tested") > 0);
     }
 }

@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs",
     "build:android": "node scripts/build.mjs --android",
     "start": "cargo run --locked --release --bin quiz-engine",
+    "bench": "cargo test --locked --release -p quiz-engine --lib benchmark_catalog -- --ignored --nocapture",
     "test": "cargo test --workspace --locked && cargo build --locked --bin quiz-engine && node --test tests/*.test.mjs"
   },
   "engines": {

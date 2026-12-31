@@ -121,9 +121,10 @@ fn static_asset(dist: &Path, path: &str) -> Result<Reply> {
         }
     }
     let name = path.strip_prefix('/').unwrap_or("");
-    if name
-        .split('/')
-        .any(|part| part.starts_with('.') || part.contains(['\\', ':', '%']))
+    if name.starts_with('/')
+        || name
+            .split('/')
+            .any(|part| part.starts_with('.') || part.contains(['\\', ':', '%']))
     {
         return Err(missing("资源不存在"));
     }
@@ -458,11 +459,14 @@ async fn serve(config: Config) -> Result<()> {
     result?;
     Ok(())
 }
-fn execute(config: Config) -> Result<()> {
+fn install_tls() {
     // Use the provider shared by reqwest and rcgen on all supported targets,
     // including Android ARMv7. The rustls feature set contains only ring.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
+}
+fn execute(config: Config) -> Result<()> {
+    install_tls();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(3)
         .thread_stack_size(4 * 1024 * 1024)
@@ -537,3 +541,7 @@ pub extern "system" fn Java_com_cncfeso_selfstudyquiz_LearningHost_run(
         -1
     }
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod tests;

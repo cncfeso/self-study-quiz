@@ -16,7 +16,7 @@ bash macos/build.sh "$PWD/交付"
 
 ## 验收
 
-[构建工作流](../.github/workflows/macos.yml)在 macOS 26 构建，使用 Apple 芯片和 Intel 两个环境安装同一份 PKG。以下命令在安装完成后检查应用签名、服务和 PDF 库架构和实际窗口。
+[构建工作流](../.github/workflows/macos.yml)在 macOS 26 构建，在 Apple 芯片和 Intel 两个环境中，先从经过校验的 2.1.0 发布包解出旧应用，在临时目录运行旧引擎生成测试数据，随后安装同一份新版 PKG。比对题库、已批阅题目、未完成草稿、标记、笔记、学习目标和备份列表，再用新版完成旧练习。以下命令在安装完成后检查应用签名、服务和 PDF 库架构和实际窗口。
 
 ```bash
 app="/Applications/自主刷题.app"

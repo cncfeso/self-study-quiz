@@ -108,6 +108,41 @@ impl Network {
             "url":ip.map(|v|format!("https://{v}:{}",self.port)),
             "interfaces":interfaces(),"fingerprint":current.as_ref().map(|a|&a.fingerprint)})
     }
+    // The caller validates the selected interface and binds it before
+    // replacing a live listener. Tests can supply an ephemeral loopback socket.
+    pub(super) fn listen(
+        &self,
+        app: &Arc<crate::http::Engine>,
+        db: &Store,
+        ip: Ipv4Addr,
+        socket: TcpListener,
+    ) -> Result<()> {
+        socket.set_nonblocking(true)?;
+        let (config, fingerprint) = tls(&db.dir, ip)?;
+        let handle = Handle::new();
+        let server = axum_server::from_tcp_rustls(socket, config)?.handle(handle.clone());
+        let router = crate::http::router(app.clone(), true);
+        db.put(
+            "settings",
+            json!({"id":"network","enabled":true,"ip":ip.to_string()}),
+        )?;
+        self.stop();
+        *self.active.lock() = Some(Active {
+            ip,
+            fingerprint,
+            handle,
+        });
+        tokio::spawn(async move {
+            if server
+                .serve(router.into_make_service_with_connect_info::<SocketAddr>())
+                .await
+                .is_err()
+            {
+                eprintln!("局域网服务已停止")
+            }
+        });
+        Ok(())
+    }
     pub fn configure(&self, app: &Arc<crate::http::Engine>, db: &Store, b: &V) -> Result<V> {
         if b.yes("enabled") {
             let ip = b
@@ -122,30 +157,7 @@ impl Network {
             }
             let socket = TcpListener::bind((ip, self.port))
                 .map_err(|_| bad("无法开启局域网服务，请检查网卡和端口是否可用"))?;
-            socket.set_nonblocking(true)?;
-            let (config, fingerprint) = tls(&db.dir, ip)?;
-            let handle = Handle::new();
-            let server = axum_server::from_tcp_rustls(socket, config)?.handle(handle.clone());
-            let router = crate::http::router(app.clone(), true);
-            db.put(
-                "settings",
-                json!({"id":"network","enabled":true,"ip":ip.to_string()}),
-            )?;
-            self.stop();
-            *self.active.lock() = Some(Active {
-                ip,
-                fingerprint,
-                handle,
-            });
-            tokio::spawn(async move {
-                if server
-                    .serve(router.into_make_service_with_connect_info::<SocketAddr>())
-                    .await
-                    .is_err()
-                {
-                    eprintln!("局域网服务已停止")
-                }
-            });
+            self.listen(app, db, ip, socket)?;
         } else {
             self.stop();
             db.put(

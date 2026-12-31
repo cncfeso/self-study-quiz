@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,12 +39,23 @@ jobs:
       matrix:
         os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: macos-installer
-      - name: Install PKG and use the real app with a temporary profile
+      - name: Seed a temporary profile from the verified 2.1.0 bundle
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/quiz-2.1.0.pkg"
+          curl -fsSL --retry 5 --retry-all-errors -o "$old" https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-macos-universal.pkg
+          echo "0c16636cdfb0e62c420fb17594c0b557ec035e943bbb57a403c865219e1e8435  $old" | shasum -a 256 -c -
+          pkgutil --expand-full "$old" "$RUNNER_TEMP/quiz-previous"
+          python3 macos/check-upgrade.py seed
+      - name: Install the new PKG, resume the old practice and test a fresh WKWebView
         run: |
           set -euo pipefail
           uname -m
@@ -54,4 +65,5 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo "$app/Contents/Helpers/quiz-engine" -verify_arch arm64 x86_64
           lipo "$app/Contents/Frameworks/libpdfium.dylib" -verify_arch arm64 x86_64
+          python3 macos/check-upgrade.py verify
           "$app/Contents/MacOS/Quiz" --check-installation
