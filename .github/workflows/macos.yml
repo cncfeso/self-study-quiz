@@ -39,7 +39,8 @@ jobs:
       matrix:
         os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Hosted Apple silicon jobs can wait over 15 minutes for a machine.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
