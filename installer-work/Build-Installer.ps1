@@ -13,8 +13,8 @@ $taskOutput=[IO.Path]::GetFullPath($OutputDir)
 $taskCompiler=Join-Path $PSScriptRoot 'tools\InnoSetup\ISCC.exe'
 $taskCsc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $taskCompiler)){throw '缺少隔离的 Inno Setup 构建工具。请参考 README.md。'}
-foreach($taskRequired in @('.runtime\node.exe','server\index.mjs','dist\index.html','node_modules','package.json')){if(!(Test-Path -LiteralPath (Join-Path $taskSource $taskRequired))){throw "缺少运行文件：$taskRequired"}}
-$packageVersion = (Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $taskSource 'package.json') | ConvertFrom-Json).version
+foreach($taskRequired in @('quiz-engine.exe','pdfium.dll','licenses','dist\index.html','dist\quiz.wasm','version.json')){if(!(Test-Path -LiteralPath (Join-Path $taskSource $taskRequired))){throw "缺少运行文件：$taskRequired"}}
+$packageVersion = (Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $taskSource 'version.json') | ConvertFrom-Json).version
 if (!$Version) { $Version = $packageVersion }
 if ($packageVersion -ne $Version) {throw '安装包与应用版本不一致。'}
 $signScript = Join-Path $PSScriptRoot 'Sign-App.ps1'
@@ -30,7 +30,7 @@ $taskStage=Join-Path $PSScriptRoot ('stage-'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($taskStage)|Out-Null
 try {
   [IO.Directory]::CreateDirectory($taskOutput)|Out-Null
-  foreach($taskName in @('.runtime','server','dist','node_modules','package.json')){Copy-Item -LiteralPath (Join-Path $taskSource $taskName) -Destination $taskStage -Recurse -Force}
+  foreach($taskName in @('quiz-engine.exe','pdfium.dll','dist','licenses','version.json')){Copy-Item -LiteralPath (Join-Path $taskSource $taskName) -Destination $taskStage -Recurse -Force}
   $sdkFiles=@('lib\net462\Microsoft.Web.WebView2.Core.dll','lib\net462\Microsoft.Web.WebView2.WinForms.dll','runtimes\win-x64\native\WebView2Loader.dll')
   foreach($rel in $sdkFiles){
    $source=Join-Path $WebViewSdk $rel
@@ -41,13 +41,14 @@ try {
   foreach($txt in @('LICENSE.txt','NOTICE.txt')){Copy-Item -LiteralPath (Join-Path $WebViewSdk $txt) -Destination (Join-Path $taskStage "WebView2-$txt")}
   $signature=Get-AuthenticodeSignature -LiteralPath $WebViewBootstrapper
   if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,'){throw 'WebView2 安装引导程序签名无效'}
-  & $taskCsc /nologo /codepage:65001 "/reference:$taskStage\Microsoft.Web.WebView2.Core.dll" "/reference:$taskStage\Microsoft.Web.WebView2.WinForms.dll"  /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Management.dll /reference:System.Web.Extensions.dll "/win32icon:$PSScriptRoot\quiz.ico" "/win32manifest:$PSScriptRoot\launcher.manifest" "/out:$taskStage\自主刷题.exe" (Join-Path $PSScriptRoot 'Launcher.cs')
+  & $taskCsc /nologo /codepage:65001 "/reference:$taskStage\Microsoft.Web.WebView2.Core.dll" "/reference:$taskStage\Microsoft.Web.WebView2.WinForms.dll"  /target:winexe /platform:x64 /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/win32icon:$PSScriptRoot\quiz.ico" "/win32manifest:$PSScriptRoot\launcher.manifest" "/out:$taskStage\自主刷题.exe" (Join-Path $PSScriptRoot 'Launcher.cs')
   if($LASTEXITCODE -ne 0){throw '启动器编译失败'}
   $launcher = Get-Item -LiteralPath (Join-Path $taskStage '自主刷题.exe')
   if ($launcher.VersionInfo.FileVersion -ne "$Version.0" -or $launcher.VersionInfo.CompanyName -ne 'cncfeso') {
     throw '主程序版本或发布者与安装程序不一致。'
   }
   if ($SigningThumbprint) {
+    & $signScript -File (Join-Path $taskStage 'quiz-engine.exe') -Thumbprint $SigningThumbprint
     & $signScript -File $launcher.FullName -Thumbprint $SigningThumbprint
   }
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用说明.html') -Destination $taskStage

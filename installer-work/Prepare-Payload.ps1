@@ -1,27 +1,31 @@
-﻿param([Parameter(Mandatory=$true)][string]$Destination,
-      [Parameter(Mandatory=$true)][string]$NodeDirectory)
-$ErrorActionPreference = 'Stop'
-$src = Join-Path (Split-Path $PSScriptRoot) 'quiz-site'
-$dir = [IO.Path]::GetFullPath($Destination)
+param([Parameter(Mandatory=$true)][string]$Destination)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$src=Join-Path $root 'quiz-site'
+$dir=[IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $dir) {throw '请指定一个尚不存在的暂存目录。'}
-$node = Join-Path $NodeDirectory 'node.exe'
-$signature=Get-AuthenticodeSignature -LiteralPath $node
-if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=OpenJS Foundation,'){throw '请使用 Node.js 官方签名的 Windows x64 版本。'}
-$previous = $env:Path
-$env:Path = $NodeDirectory + ';' + $env:Path
-Push-Location $src
+Push-Location -LiteralPath $root
 try {
-  & $node -e "const [major,minor]=process.versions.node.split('.').map(Number); if(process.arch!='x64'||major<24||(major===24&&minor<16))process.exit(1)"
-  if($LASTEXITCODE){throw 'Node.js 版本不符合要求。'}
-  pnpm.cmd build
-  if($LASTEXITCODE){throw '前端构建失败。'}
-  pnpm.cmd run stage $dir
-  if($LASTEXITCODE){throw '运行文件准备失败。'}
-  [IO.Directory]::CreateDirectory((Join-Path $dir '.runtime'))|Out-Null
-  Copy-Item -LiteralPath $node -Destination (Join-Path $dir '.runtime\node.exe')
-  Copy-Item -LiteralPath (Join-Path $NodeDirectory 'LICENSE') -Destination (Join-Path $dir '.runtime\LICENSE-node.txt')
-} finally {
-  Pop-Location
-  $env:Path=$previous
-}
+  $version=(Get-Content -Encoding utf8 -Raw -LiteralPath "$src\package.json" | ConvertFrom-Json).version
+  $metadata=cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
+  if($LASTEXITCODE -or ($metadata.packages | Where-Object {$_.version -ne $version})){throw 'Rust 与前端版本不一致。'}
+  python tools/pdfium.py win-x64
+  if($LASTEXITCODE){throw 'PDFium 准备失败。'}
+  pnpm.cmd --dir quiz-site install --frozen-lockfile --ignore-scripts
+  if($LASTEXITCODE){throw '界面依赖安装失败。'}
+  pnpm.cmd --dir quiz-site build
+  if($LASTEXITCODE){throw '界面构建失败。'}
+  cargo build --locked --release --bin quiz-engine
+  if($LASTEXITCODE){throw 'Rust 服务编译失败。'}
+  $engine=Join-Path $metadata.target_directory 'release\quiz-engine.exe'
+  $pdf=Join-Path $root 'vendor-pdfium\win-x64'
+  $null=New-Item -ItemType Directory -Path "$dir\licenses" -Force
+  Copy-Item -LiteralPath $engine -Destination $dir
+  Copy-Item -LiteralPath "$pdf\bin\pdfium.dll" -Destination $dir
+  Copy-Item -LiteralPath "$pdf\LICENSE" -Destination "$dir\licenses\PDFium.txt"
+  Copy-Item -LiteralPath "$pdf\licenses" -Destination "$dir\licenses\pdfium" -Recurse
+  Copy-Item -LiteralPath "$root\THIRD_PARTY_NOTICES.md" -Destination "$dir\licenses"
+  Copy-Item -LiteralPath "$src\dist" -Destination $dir -Recurse
+  [IO.File]::WriteAllText("$dir\version.json",(@{version=$version} | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+} finally {Pop-Location}
 Write-Output $dir

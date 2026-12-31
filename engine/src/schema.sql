@@ -1,0 +1,11 @@
+PRAGMA journal_mode=WAL;
+PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,owner TEXT,parent TEXT,data TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(kind,id));
+CREATE INDEX IF NOT EXISTS records_owner ON records(kind,owner);
+CREATE INDEX IF NOT EXISTS records_parent ON records(kind,parent);
+CREATE INDEX IF NOT EXISTS attempts_independent ON records(owner,json_extract(data,'$.questionId'),json_extract(data,'$.question.parent')) WHERE kind='attempts' AND json_extract(data,'$.answered')=1 AND json_extract(data,'$.independent')=1;
+CREATE INDEX IF NOT EXISTS attempts_by_day ON records(owner,json_extract(data,'$.date'),json_extract(data,'$.questionId')) WHERE kind='attempts' AND json_extract(data,'$.answered')=1;
+CREATE INDEX IF NOT EXISTS question_catalog ON records(parent,json_extract(data,'$.order'),json_extract(data,'$.chapter'),json_extract(data,'$.status'),json_extract(data,'$.type'),id) WHERE kind='questions';
+CREATE INDEX IF NOT EXISTS exams_due ON records(json_extract(data,'$.deadline')) WHERE kind='exams' AND json_extract(data,'$.status')='active';
+CREATE INDEX IF NOT EXISTS practices_pending ON records(owner,updated DESC) WHERE kind='practices' AND json_extract(data,'$.status')='active';
+PRAGMA user_version=1;

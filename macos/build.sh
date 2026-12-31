@@ -20,33 +20,34 @@ for cpu in arm64 x86_64; do
 done
 lipo -create "$tmp/Quiz-arm64" "$tmp/Quiz-x86_64" -output "$bin/Quiz"
 
-nodever=24.24.0
-for arch in arm64 x64; do
-  file="node-v$nodever-darwin-$arch.tar.gz"
-  if [[ "$arch" = arm64 ]]; then
-    digest=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
-  else
-    digest=584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272
-  fi
-  (
-    cd "$tmp"
-    curl -fsSL --retry 4 -o "$file" "https://nodejs.org/dist/v$nodever/$file"
-    echo "$digest  $file" | shasum -a 256 -c -
-    tar -xzf "$file" "node-v$nodever-darwin-$arch/bin/node" "node-v$nodever-darwin-$arch/LICENSE"
-  )
+export MACOSX_DEPLOYMENT_TARGET=14.0
+export CARGO_TARGET_DIR="$tmp/target"
+rustup target add x86_64-apple-darwin aarch64-apple-darwin wasm32-unknown-unknown
+python3 "$root/tools/pdfium.py" mac-univ
+pdfium="$root/vendor-pdfium/mac-univ"
+mkdir -p "$app/Contents/Frameworks" "$res/licenses" "$res/runtime"
+pdf="$app/Contents/Frameworks/libpdfium.dylib"
+cp "$pdfium/lib/libpdfium.dylib" "$pdf"
+cp "$pdfium/LICENSE" "$res/licenses/PDFium.txt"
+cp -R "$pdfium/licenses" "$res/licenses/pdfium"
+cp "$root/THIRD_PARTY_NOTICES.md" "$res/licenses/"
+export QUIZ_PDFIUM="$pdfium/lib/libpdfium.dylib"
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+pnpm test
+for cpu in aarch64 x86_64; do
+  cargo build --locked --release --bin quiz-engine --target "$cpu-apple-darwin"
 done
-cp "$tmp/node-v$nodever-darwin-arm64/LICENSE" "$res/LICENSE-node.txt"
-lipo -create "$tmp/node-v$nodever-darwin-arm64/bin/node" "$tmp/node-v$nodever-darwin-x64/bin/node" -output "$helpers/quiz-node"
-chmod 755 "$helpers/quiz-node" "$bin/Quiz"
-codesign --force --sign - --identifier com.cncfeso.selfstudyquiz.node "$helpers/quiz-node"
-for file in "$bin/Quiz" "$helpers/quiz-node"; do
+lipo -create "$tmp/target/aarch64-apple-darwin/release/quiz-engine" \
+             "$tmp/target/x86_64-apple-darwin/release/quiz-engine" -output "$helpers/quiz-engine"
+chmod 755 "$helpers/quiz-engine" "$bin/Quiz" "$pdf"
+codesign --force --sign - --identifier com.cncfeso.selfstudyquiz.engine "$helpers/quiz-engine"
+codesign --force --sign - --identifier com.cncfeso.selfstudyquiz.pdfium "$pdf"
+for file in "$bin/Quiz" "$helpers/quiz-engine" "$pdf"; do
   lipo "$file" -verify_arch arm64 x86_64
   lipo -info "$file"
 done
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm test
-pnpm build
-pnpm run stage "$res/runtime"
+cp -R dist "$res/runtime/dist"
 node scripts/icons.mjs "$tmp/icons"
 for n in 16 32 128 256 512; do
   cp "$tmp/icons/$n.png" "$tmp/Quiz.iconset/icon_""$n""x$n.png"

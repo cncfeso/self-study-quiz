@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using System.Management;
 using System.Windows.Forms;
 using System.Drawing;
 using System.Web.Script.Serialization;
@@ -22,15 +21,15 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyDescription("自主刷题 Windows 桌面版")]
 [assembly: System.Reflection.AssemblyCompany("cncfeso")]
 [assembly: System.Reflection.AssemblyProduct("自主刷题")]
-[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.0.0")]
 
 internal static class Launcher {
   static string Root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
   static string Data, Identity, StatePath, PipeName, LogPath;
   static bool Quiet, BackgroundMode;
   static FileStream Gate;
-  static Process Node;
+  static Process Engine;
   static RuntimeState State;
   static Form Window;
   static WebView2 View;
@@ -38,7 +37,7 @@ internal static class Launcher {
   static readonly object LogGate = new object();
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
   static volatile bool ShuttingDown;
-  sealed class RuntimeState { public int pid, port; public string node, server, identity, started; }
+  sealed class RuntimeState { public int pid, port; public string engine, identity, started; }
 
   [STAThread] static int Main(string[] args) {
     Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -66,7 +65,6 @@ internal static class Launcher {
   }
   static string Arg(string[] args, string key) { int n = Array.IndexOf(args, key); if (n < 0) return null; if (n + 1 >= args.Length || args[n+1].StartsWith("--")) throw new ArgumentException("缺少参数：" + key); return args[n+1]; }
   static string Sha(string value) { using (var s = SHA256.Create()) return BitConverter.ToString(s.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "").ToLowerInvariant(); }
-  static string Q(string s) { return "\"" + s.Replace("\"", "\\\"") + "\""; }
   static void Log(string text) { if (LogPath == null) return; lock (LogGate) try { File.AppendAllText(LogPath, DateTime.Now.ToString("s") + " " + text + Environment.NewLine, Encoding.UTF8); } catch {} }
   static RuntimeState LoadState() { try { return Json.Deserialize<RuntimeState>(File.ReadAllText(StatePath)); } catch { return null; } }
   static void SaveState() { File.WriteAllText(StatePath, Json.Serialize(State), new UTF8Encoding(false)); }
@@ -81,36 +79,40 @@ internal static class Launcher {
   static bool OwnProcess(RuntimeState candidate) {
     if (candidate == null || candidate.pid <= 0 || candidate.identity != Identity || candidate.port < 1024 || candidate.port > 65535) return false;
     try {
-      using (var proc = new ManagementObject("Win32_Process.Handle='" + candidate.pid + "'")) {
-        proc.Get(); string exe = proc["ExecutablePath"] as string, command = proc["CommandLine"] as string;
-        if (!String.Equals(exe, candidate.node, StringComparison.OrdinalIgnoreCase) || command == null || !command.Contains(Q(candidate.server))) return false;
+      string expected = Path.Combine(Root, "quiz-engine.exe");
+      if (!String.Equals(candidate.engine, expected, StringComparison.OrdinalIgnoreCase)) return false;
+      using (var proc = Process.GetProcessById(candidate.pid)) {
+        return String.Equals(proc.MainModule.FileName, expected, StringComparison.OrdinalIgnoreCase)
+          && Math.Abs((proc.StartTime.ToUniversalTime() - DateTime.Parse(candidate.started).ToUniversalTime()).TotalSeconds) < 2;
       }
-      using (var proc = Process.GetProcessById(candidate.pid)) { return Math.Abs((proc.StartTime.ToUniversalTime() - DateTime.Parse(candidate.started).ToUniversalTime()).TotalSeconds) < 2; }
     } catch { return false; }
   }
   static bool ValidState(RuntimeState candidate, bool health) { return OwnProcess(candidate) && (!health || Healthy(candidate.port)); }
   static int RememberedPort() { var old = LoadState(); return old != null && old.port >= 1024 && old.port <= 65535 ? old.port : 3210; }
   static bool PortFree(int port) { try { var test = new TcpListener(IPAddress.Loopback, port); test.Server.ExclusiveAddressUse = true; test.Start(); test.Stop(); return true; } catch { return false; } }
   static void StartServer() {
-    string node = Path.Combine(Root, ".runtime", "node.exe"), server = Path.Combine(Root, "server", "index.mjs");
-    if (!File.Exists(node) || !File.Exists(server) || !File.Exists(Path.Combine(Root, "dist", "index.html"))) throw new Exception("程序文件不完整，请重新运行安装程序。");
+    string engine = Path.Combine(Root, "quiz-engine.exe");
+    if (!File.Exists(engine) || !File.Exists(Path.Combine(Root, "pdfium.dll"))
+        || !File.Exists(Path.Combine(Root, "dist", "quiz.wasm"))
+        || !File.Exists(Path.Combine(Root, "dist", "index.html"))) throw new Exception("程序文件不完整，请重新运行安装程序。");
     var old = LoadState();
     if (OwnProcess(old)) throw new Exception("上一次运行还没有正常结束，请重启电脑后再试。");
     int preferred = RememberedPort();
     for (int offset = 0; offset < 100; offset++) {
       int port = 1024 + ((preferred - 1024 + offset) % (65535 - 1024)); if (!PortFree(port)) continue;
-      var info = new ProcessStartInfo(node, Q(server)) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+      var info = new ProcessStartInfo(engine) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+      info.EnvironmentVariables["QUIZ_PDFIUM"] = Path.Combine(Root, "pdfium.dll");
       info.EnvironmentVariables["QUIZ_DESKTOP"] = "1";
       info.EnvironmentVariables["QUIZ_NATIVE"] = "1";
       info.EnvironmentVariables["QUIZ_DATA_DIR"] = Data; info.EnvironmentVariables["QUIZ_PORT"] = port.ToString();
-      Node = new Process { StartInfo = info };
-      Node.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
-      Node.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
-      Node.Start(); Node.BeginOutputReadLine(); Node.BeginErrorReadLine();
-      State = new RuntimeState { pid = Node.Id, port = port, node = node, server = server, identity = Identity, started = Node.StartTime.ToUniversalTime().ToString("o") };
+      Engine = new Process { StartInfo = info };
+      Engine.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
+      Engine.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
+      Engine.Start(); Engine.BeginOutputReadLine(); Engine.BeginErrorReadLine();
+      State = new RuntimeState { pid = Engine.Id, port = port, engine = engine, identity = Identity, started = Engine.StartTime.ToUniversalTime().ToString("o") };
       SaveState();
-      for (int n = 0; n < 80; n++) { if (Healthy(port)) { Log("已启动 http://127.0.0.1:" + port); return; } if (Node.HasExited) break; Thread.Sleep(150); }
-      if (!Node.HasExited && OwnProcess(State)) { Node.Kill(); Node.WaitForExit(5000); }
+      for (int n = 0; n < 80; n++) { if (Healthy(port)) { Log("已启动 http://127.0.0.1:" + port); return; } if (Engine.HasExited) break; Thread.Sleep(150); }
+      if (!Engine.HasExited && OwnProcess(State)) { Engine.Kill(); Engine.WaitForExit(5000); }
       if (!PortFree(port)) continue;
       throw new Exception("应用启动失败，请查看数据目录中的启动器日志。");
     }
@@ -239,7 +241,7 @@ internal static class Launcher {
   static void StopOwned() {
     if (ShuttingDown) return; ShuttingDown = true;
     if (ValidState(State, false)) try {
-      if (Node != null && !Node.HasExited) { try { Node.StandardInput.WriteLine("quiz:shutdown"); Node.StandardInput.Flush(); } catch {} if (Node.WaitForExit(10000)) return; }
+      if (Engine != null && !Engine.HasExited) { try { Engine.StandardInput.WriteLine("quiz:shutdown"); Engine.StandardInput.Flush(); } catch {} if (Engine.WaitForExit(10000)) return; }
       if (OwnProcess(State)) using (var process = Process.GetProcessById(State.pid)) { process.Kill(); process.WaitForExit(5000); }
     } catch (Exception e) { Log(e.ToString()); }
   }

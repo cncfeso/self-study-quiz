@@ -1,7 +1,6 @@
 package com.cncfeso.selfstudyquiz;
 
 import android.content.Context;
-import android.util.Log;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-/** One Node instance per process, independent of activity rotation and recreation. */
+/** One Rust service per process, independent of activity rotation and recreation. */
 final class LearningHost {
     final int port;
     final String key;
@@ -38,12 +37,10 @@ final class LearningHost {
                 File data = new File(app.getFilesDir(), "data");
                 if (!data.isDirectory() && !data.mkdirs()) throw new IOException("Data directory");
                 final File ready = new File(data, ".private/native.json");
-                final File error = new File(data, ".startup-error");
-                if ((ready.exists() && !ready.delete()) || (error.exists() && !error.delete()))
+                if (ready.exists() && !ready.delete())
                     throw new IOException("Stale launch state");
                 final File root = prepare(app);
-                System.loadLibrary("c++_shared");
-                System.loadLibrary("node");
+                System.loadLibrary("pdfium");
                 System.loadLibrary("quiz");
                 Thread engine = new Thread(null, () -> {
                     try {
@@ -58,11 +55,6 @@ final class LearningHost {
                     if (ready.isFile()) {
                         future.complete(new LearningHost(new JSONObject(read(new FileInputStream(ready)))));
                         return;
-                    }
-                    if (error.isFile()) {
-                        if ((app.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
-                            Log.e("QuizHost", read(new FileInputStream(error)));
-                        throw new IOException("Service initialization");
                     }
                     Thread.sleep(100);
                 }
@@ -91,7 +83,7 @@ final class LearningHost {
         String digest = read(context.getAssets().open("runtime.sha256"));
         if (!digest.matches("[a-f0-9]{64}")) throw new IOException("Invalid manifest");
         File current = new File(root, digest);
-        if (new File(current, "bootstrap.cjs").isFile() && new File(current, "dist/index.html").isFile())
+        if (new File(current, "dist/quiz.wasm").isFile() && new File(current, "dist/index.html").isFile())
             return current;
         File stage = new File(root, "staging");
         clear(stage);

@@ -21,19 +21,7 @@ export async function api(url: string, options: any = {}) {
   });
   const value = await response.json().catch(() => ({ error: '响应格式不正确' }));
   if (!response.ok) {
-    if (response.status === 401) window.dispatchEvent(new Event('quiz-session-expired'));
-    throw new Error(value.error || '操作失败');
+    throw Object.assign(new Error(value.error || '操作失败'), { status: response.status });
   }
   return value;
 }
-export const typeName = { single: '单选题', multi: '多选题', judge: '判断题' };
-export const formatDate = (time: number) =>
-  new Date(time).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-export const confidenceName = { certain: '确定', uncertain: '不确定', guess: '猜的' };

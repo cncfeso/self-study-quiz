@@ -30,3 +30,9 @@ __pycache__/
 /android/out/
 /android/cache/
 .DS_Store
+
+/target/
+/.cargo/
+/vendor-pdfium/
+
+/quiz-site/dist-android/

@@ -102,12 +102,12 @@ final class QuizApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         let ready = data.appendingPathComponent(".private/native.json")
         if files.fileExists(atPath: ready.path) { try files.removeItem(at: ready) }
-        child.executableURL = bundle.bundleURL.appendingPathComponent("Contents/Helpers/quiz-node")
+        child.executableURL = bundle.bundleURL.appendingPathComponent("Contents/Helpers/quiz-engine")
         child.currentDirectoryURL = root
-        child.arguments = [root.appendingPathComponent("server/index.mjs").path]
         child.environment = [
             "HOME": files.homeDirectoryForCurrentUser.path, "TMPDIR": files.temporaryDirectory.path,
-            "LANG": "zh_CN.UTF-8", "PATH": "/usr/bin:/bin", "NODE_ENV": "production",
+            "LANG": "zh_CN.UTF-8", "PATH": "/usr/bin:/bin",
+            "QUIZ_PDFIUM": bundle.bundleURL.appendingPathComponent("Contents/Frameworks/libpdfium.dylib").path,
             "QUIZ_DATA_DIR": data.path, "QUIZ_PORT": "0", "QUIZ_NATIVE": "1", "QUIZ_DESKTOP": "1"
         ]
         child.standardInput = input

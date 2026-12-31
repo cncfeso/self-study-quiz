@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
-import common from './vite.config';
+import common from './vite.config.ts';
 
 function androidCompat(): Plugin {
   return {
@@ -11,8 +11,8 @@ function androidCompat(): Plugin {
       if (file.endsWith('/src/api.ts')) {
         return "import { fetchForWebView as fetch } from '../../android/request.js';\n" + source;
       }
-      if (/\/src\/(?:main\.tsx|pdf\.worker\.ts)$/.test(file)) {
-        const ui = file.endsWith('/main.tsx') ? "\nimport '../../android/webview.js';" : '';
+      if (/\/src\/(?:bridge\.js|pdf\.worker\.ts)$/.test(file)) {
+        const ui = file.endsWith('/bridge.js') ? "\nimport '../../android/webview.js';" : '';
         return "import '../../android/compat.js';\n" + source + ui;
       }
     },

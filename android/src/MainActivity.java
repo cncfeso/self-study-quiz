@@ -21,6 +21,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
+    // This pure renderer only transforms browser events to UI descriptions.
+    // It has no file, system, account or networking methods.
+    private static native String renderPage(long generation, String event);
+    private static final java.util.concurrent.atomic.AtomicLong nextGeneration =
+        new java.util.concurrent.atomic.AtomicLong();
+    private static final class Renderer {
+        private final long generation = nextGeneration.incrementAndGet();
+        @JavascriptInterface public String render(String event) {
+            return renderPage(generation, event);
+        }
+    }
+
     private static final int PICK = 400, SAVE = 401;
     private LearningHost host;
     private WebView web;
@@ -106,6 +118,7 @@ public final class MainActivity extends Activity {
             web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        web.addJavascriptInterface(new Renderer(), "QuizRenderer");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setSupportMultipleWindows(false);
@@ -249,7 +262,6 @@ public final class MainActivity extends Activity {
                 + "if(document.querySelector('[role=dialog]')){window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return true}"
                 + "const quit=document.querySelector('.focus-header button');if(quit){quit.click();return true}"
                 + "if(location.pathname==='/')return false;"
-                + "if(document.body.dataset.closeWarning&&!confirm(document.body.dataset.closeWarning))return true;"
                 + "if(history.state&&history.state.idx>0){history.back();return true}"
                 + "const home=document.querySelector('nav a[href=\"/\"]');if(home){home.click();return true}"
                 + "return false})()", value -> {

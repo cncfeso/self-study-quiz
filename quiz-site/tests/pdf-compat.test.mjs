@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const compat = readFileSync(new URL('../src/pdf-compat.js', import.meta.url), 'utf8');
 
 test('旧 WebView 中原页和独立 PDF 线程都能创建、完成和拒绝异步任务', async () => {
-  for (const entry of ['SourcePdf.tsx', 'pdf.worker.ts']) {
+  for (const entry of ['pdf-view.js', 'pdf.worker.ts']) {
     const code = readFileSync(new URL('../src/' + entry, import.meta.url), 'utf8');
     const script = code.indexOf("import './pdf-compat.js'");
     assert.ok(script >= 0 && script < code.indexOf('pdfjs-dist/'), entry);

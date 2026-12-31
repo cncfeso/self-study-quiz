@@ -1,16 +1,16 @@
 # 第三方组件与来源
 
-自主刷题 2.1.0 使用以下组件。各项目及其依赖的版权和许可条款归相应权利人所有。具体版本见 [package.json](quiz-site/package.json) 和 [pnpm-lock.yaml](quiz-site/pnpm-lock.yaml)。
+自主刷题 3.0.0 使用以下组件。各项目及其依赖的版权和许可条款归相应权利人所有。具体版本见 [Cargo.lock](Cargo.lock)、[pnpm-lock.yaml](quiz-site/pnpm-lock.yaml) 和 [Android 依赖](android/package.json)。
 
-| 组件 | 用途 | 来源及随包说明 |
+| 组件 | 用途 | 来源和随包说明 |
 | --- | --- | --- |
-| Node.js 24.24.0 | Windows 与 macOS 本机服务、SQLite 及加密功能 | [官方发行文件和校验值](https://nodejs.org/dist/v24.24.0/)。Windows 的 `.runtime/LICENSE-node.txt` 和 Mac 应用的 `Contents/Resources/LICENSE-node.txt` 随包提供。 |
-| libnode 24.20.0 | Android 本地引擎 | [lakutata/libnode](https://github.com/lakutata/libnode/releases/tag/v24.20.0) 提供 Android 编译版本。下载文件与校验值见 [build.py](android/build.py)，许可见 APK 的 `assets/notices/node.txt`。 |
-| core-js 3.52.0 | Android 系统 WebView 的 JavaScript 兼容处理 | [core-js](https://github.com/zloirock/core-js)。许可见 APK 内 `assets/runtime.zip` 中的 `dist/LICENSE-core-js.txt`。 |
-| Android NDK r29 | JNI 与 C++ 运行库 | [Android NDK](https://developer.android.com/ndk/downloads)。随包说明见 `assets/notices/android-ndk.txt`。 |
-| Microsoft Edge WebView2 | Windows 内嵌浏览器和离线运行时 | [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33) 与 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。安装目录包含 `WebView2-LICENSE.txt` 与 `WebView2-NOTICE.txt`。 |
-| React、React Router、Lucide | 界面、导航和图标 | [React](https://react.dev/)、[React Router](https://reactrouter.com/)、[Lucide](https://lucide.dev/) |
-| Fastify 及插件、ipaddr.js、selfsigned | 本机接口、文件收发和可选的局域网共享 | [Fastify](https://fastify.dev/)、[ipaddr.js](https://github.com/whitequark/ipaddr.js)、[selfsigned](https://github.com/jfromaniello/selfsigned) |
-| PDF.js、@napi-rs/canvas、fast-xml-parser、JSZip | PDF 阅读与提取（含 Adobe CMap 表，附带 cmaps/LICENSE）、几何对象、DOCX 识别和 ZIP 备份 | [PDF.js](https://github.com/mozilla/pdf.js)、[Canvas](https://github.com/Brooooooklyn/canvas)、[fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser)、[JSZip](https://github.com/Stuk/jszip) |
+| Rust 与依赖库 | 题库、账号、导入、练习、考试、备份、本地服务和界面 | [Rust](https://www.rust-lang.org/)、[服务依赖](engine/Cargo.toml)、[界面依赖](client/Cargo.toml)。随包的 `LICENSE-Rust.txt` 由[构建脚本](quiz-site/scripts/notices.mjs)按锁文件整理版本、作者、来源和可用的许可文本。 |
+| SQLite | 本机数据库 | [SQLite](https://www.sqlite.org/)，通过 [rusqlite](https://github.com/rusqlite/rusqlite) 编译进应用。 |
+| PDFium | 在设备上提取 PDF 的文字、坐标和页码 | [PDFium](https://pdfium.googlesource.com/pdfium/) 和 [pdfium-binaries 8244](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8244)，使用不含 V8 的版本。[下载脚本](tools/pdfium.py)核对 SHA-256。桌面版的 `licenses` 目录和 APK 的 `assets/notices/pdfium` 包含相关声明。 |
+| PDF.js 和 Adobe CMap | 原页显示和框选配图 | [PDF.js](https://github.com/mozilla/pdf.js)，随包保留 `LICENSE-PDF.js.txt`、`LICENSE-CMaps.txt` 和字符表。 |
+| morphdom、Lucide | 页面局部更新和界面图标 | [morphdom](https://github.com/patrick-steele-idem/morphdom)、[Lucide](https://lucide.dev/)。分别见 `LICENSE-morphdom.txt`、`LICENSE-lucide.txt`。 |
+| core-js | Android 系统 WebView 兼容处理 | [core-js](https://github.com/zloirock/core-js)，见 `LICENSE-core-js.txt`。 |
+| Android NDK r29 | Android 本地库编译与链接 | [Android NDK](https://developer.android.com/ndk/downloads)，见 APK 内 `assets/notices/android-ndk.txt`。 |
+| Microsoft Edge WebView2 | Windows 内嵌浏览器和离线运行时 | [SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33) 与 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。安装目录含 `WebView2-LICENSE.txt` 与 `WebView2-NOTICE.txt`。 |
 
-生产目录保留依赖自带的许可和声明文件。Windows 版位于安装目录下的 `node_modules`，Mac 版位于 `Contents/Resources/runtime/node_modules`，安卓 APK 位于 `assets/runtime.zip` 内的 `node_modules`。构建工具和运行文件的准备过程见[生产目录生成脚本](quiz-site/scripts/stage.mjs)。
+页面资源和相应声明位于 Windows 安装目录的 `dist`、macOS 应用的 `Contents/Resources/runtime/dist`，以及 Android APK 的 `assets/runtime.zip` 内的 `dist`。Node.js、Vite 仅用于构建和测试。

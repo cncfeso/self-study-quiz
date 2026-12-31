@@ -4,32 +4,24 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import platform
-import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
-import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 APP = 'com.cncfeso.selfstudyquiz'
 VERSION = json.loads((ROOT.parent / 'quiz-site/package.json').read_text('utf8'))['version']
-LIBNODE = '24.20.0'
-LIBS = {
-    'arm64-v8a': ('arm64', 'aarch64-linux-android', 'c11b570621a67cadc718bc42376d9482a09336159b3dc5bcb43cc9634a12a97f'),
-    'armeabi-v7a': ('arm', 'arm-linux-androideabi', '6849c963ad3d40b86aeb120045fa7b7c6a2f4ff6a8e032106247be6c2a8e67cc'),
-    'x86_64': ('x64', 'x86_64-linux-android', '779b42587fed0820c4589e57356e3916d778304d216f9caedae9bf89b521fcc6'),
-}
+from rust_engine import TARGETS, build as build_engine
+sys.path.insert(0, str(ROOT.parent / 'tools'))
+from pdfium import fetch
+LIBS = TARGETS
 EXE = '.exe' if os.name == 'nt' else ''
 SDK = Path(os.environ['ANDROID_HOME'])
 JDK = Path(os.environ['JAVA_HOME'])
 TOOLS = SDK / 'build-tools/36.0.0'
 ANDROID = SDK / 'platforms/android-36/android.jar'
 NDK = Path(os.environ['ANDROID_NDK_HOME'])
-SYS = {'Windows':'windows','Darwin':'darwin','Linux':'linux'}[platform.system()]
-LLVM = NDK / 'toolchains/llvm/prebuilt' / (SYS + '-x86_64')
 JAVA = JDK / 'bin' / ('java' + EXE)
 
 
@@ -43,61 +35,33 @@ def sha256(path):
 
 
 def runtime_zip(runtime, work):
-    if json.loads((runtime / 'package.json').read_text('utf8'))['version'] != VERSION:
-        raise ValueError('Runtime version mismatch')
-    for name in ('server/index.mjs', 'dist/index.html', 'dist/LICENSE-core-js.txt',
-                 'node_modules/fastify/package.json', 'node_modules/pdfjs-dist/cmaps/UniGB-UCS2-H.bcmap'):
+    for name in ('quiz.wasm', 'index.html', 'LICENSE-core-js.txt', 'pdf-cmaps/UniGB-UCS2-H.bcmap'):
         if not (runtime / name).is_file():
             raise ValueError('Missing ' + name)
     out = work / 'runtime.zip'
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=7) as z:
-        z.write(ROOT / 'bootstrap.cjs', 'bootstrap.cjs')
-        z.write(runtime / 'package.json', 'package.json')
-        for directory in ('server', 'dist', 'node_modules'):
-            for path in sorted((runtime / directory).rglob('*')):
-                name = path.relative_to(runtime)
-                if path.is_symlink() or {'.private', '.env', '.qa', 'data'} & set(name.parts):
-                    raise ValueError('Invalid file ' + str(name))
-                if not path.is_file():
-                    continue
-                if path.suffix.lower() in {'.log','.sqlite','.key','.pem','.jks','.pfx','.docx','.pdf','.node','.exe'}:
-                    raise ValueError('Unexpected file ' + str(name))
-                z.write(path, name.as_posix())
+        for path in sorted(runtime.rglob('*')):
+            name = path.relative_to(runtime)
+            if path.is_symlink() or {'.private', '.env', '.qa', 'data'} & set(name.parts):
+                raise ValueError('Invalid file ' + str(name))
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in {'.wasm','.bcmap','.html','.txt','.svg','.js','.css','.png','.ico'}:
+                raise ValueError('Unexpected file ' + str(name))
+            z.write(path, 'dist/' + name.as_posix())
     return out
 
 
-def native(abi, cache, work, apk):
-    arch, triple, digest = LIBS[abi]
-    base = 'libnode_android_' + arch
-    filename = base + '.tar.gz'
-    source = cache / filename
-    if not source.is_file():
-        cache.mkdir(exist_ok=True, parents=True)
-        url = 'https://github.com/lakutata/libnode/releases/download/v' + LIBNODE + '/' + filename
-        urllib.request.urlretrieve(url, source)
-    if sha256(source) != digest:
-        raise ValueError('Unexpected libnode checksum for ' + abi)
-    with tarfile.open(source, 'r:gz') as tar:
-        for name in ('lib/libnode.so', 'LICENSE', 'libnode.json'):
-            tar.extract(base + '/' + name, work, filter='data')
-    package = work / base
-    meta = json.loads((package / 'libnode.json').read_text('utf8'))
-    if meta['abi'] != abi or meta['node'] != LIBNODE:
-        raise ValueError('libnode version mismatch')
-    if 'assets/notices/node.txt' not in apk.namelist():
-        apk.write(package / 'LICENSE', 'assets/notices/node.txt')
-    folder = package / 'lib'
-    compiler = LLVM / 'bin' / ('clang++' + EXE)
-    target = 'armv7a-linux-androideabi' if arch == 'arm' else triple
-    run(compiler, '--target=' + target + '26', '-fPIC', '-shared', '-O2', '-std=c++17',
-        '-fvisibility=hidden', '-Wl,-z,max-page-size=16384', '-Wl,-z,now', '-Wl,-z,relro',
-        '-Wl,--no-undefined', ROOT / 'host.cpp', '-L' + str(folder), '-lnode', '-llog',
-        '-o', folder / 'libquiz.so')
-    shutil.copyfile(LLVM / 'sysroot/usr/lib' / triple / 'libc++_shared.so', folder / 'libc++_shared.so')
-    for name in ('libnode.so', 'libquiz.so', 'libc++_shared.so'):
-        lib = folder / name
-        run(LLVM / 'bin' / ('llvm-strip' + EXE), '--strip-unneeded', lib)
-        apk.write(lib, 'lib/' + abi + '/' + name)
+def native(abi, apk):
+    engine = build_engine(abi)
+    pdfium = fetch(TARGETS[abi][2])
+    if 'assets/notices/pdfium/LICENSE' not in apk.namelist():
+        apk.write(pdfium / 'LICENSE', 'assets/notices/pdfium/LICENSE')
+        for path in sorted((pdfium / 'licenses').rglob('*')):
+            if path.is_file():
+                apk.write(path, 'assets/notices/pdfium/' + path.relative_to(pdfium).as_posix())
+    apk.write(engine, 'lib/' + abi + '/libquiz.so')
+    apk.write(pdfium / 'lib/libpdfium.so', 'lib/' + abi + '/libpdfium.so')
 
 
 def build(args, work):
@@ -126,9 +90,10 @@ def build(args, work):
         apk.write(runtime, 'assets/runtime.zip', zipfile.ZIP_STORED)
         apk.writestr('assets/runtime.sha256', sha256(runtime))
         apk.write(NDK / 'NOTICE', 'assets/notices/android-ndk.txt')
+        apk.write(ROOT.parent / 'THIRD_PARTY_NOTICES.md', 'assets/notices/THIRD_PARTY_NOTICES.md')
         for abi in (args.abi or LIBS.keys()):
             print('Building', abi, flush=True)
-            native(abi, args.cache, work, apk)
+            native(abi, apk)
     align = TOOLS / ('zipalign' + EXE)
     run(align, '-P', 16, '-f', 4, raw, aligned)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -145,8 +110,9 @@ def build(args, work):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('runtime','out','keystore','cache'):
+    for name in ('out','keystore'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--runtime', default=ROOT.parent / 'quiz-site/dist-android', type=Path)
     parser.add_argument('--alias', default='self-study-quiz')
     parser.add_argument('--abi', action='append', choices=LIBS.keys())
     parser.add_argument('--debug', action='store_true')

@@ -1,43 +1,49 @@
-# 自主刷题应用源码
+# 自主刷题开发说明
 
-普通用户直接[下载 Windows、macOS 或 Android 安装包](https://github.com/cncfeso/self-study-quiz/releases/latest)，也可以查看[使用说明](../docs/使用说明.md)。此目录是三个版本共用的界面和本机服务。各平台构建方法见 [Windows](../installer-work/README.md)、[macOS](../macos/README.md)、[Android](../android/README.md)。
+普通用户可直接[下载安装包](https://github.com/cncfeso/self-study-quiz/releases/latest)并查看[使用说明](../docs/使用说明.md)。三端打包步骤见 [Windows](../installer-work/README.md)、[macOS](../macos/README.md)、[Android](../android/README.md)。
 
-## 开发
+## 代码结构
 
-发布使用 Node.js 24.24.0 和 pnpm 11.25.0。在本目录执行以下命令。macOS 可将 `pnpm.cmd` 换成 `pnpm`。
+| 路径 | 职责 |
+| --- | --- |
+| [engine/src](../engine/src) | Rust 本地服务。Axum 提供接口，SQLite 读写账号、题库与学习记录。包含选题、评分、考试计时、间隔复习、统计、AI 请求、文件迁移与局域网共享。 |
+| [client/src](../client/src) | Rust 页面、状态与事件。桌面和浏览器运行 WebAssembly，Android 窗口通过 JNI 调用同一份 Rust 代码。 |
+| [src/bridge.js](src/bridge.js) | 系统 WebView 的 DOM 更新、文件选择、网络、定时器、本机缓存和键盘事件。 |
+| [src/pdf-view.js](src/pdf-view.js) | 校对时按需载入 PDF.js，显示原页并框选配图。解析由服务端 PDFium 负责，内置字符表供页面离线显示。 |
+| [installer-work](../installer-work)、[macos](../macos)、[android](../android) | 原生窗口、系统文件选择、服务生命周期和安装包。 |
+
+## 开发与测试
+
+在仓库根目录准备 Rust 1.101.0、Python 3.12 以上、Node.js 24.24.0 和 pnpm 11.25.0。Windows 使用 MSVC x64 和 Windows SDK，在开发者 PowerShell 中执行下列命令。
 
 ```powershell
-pnpm.cmd install --frozen-lockfile
-pnpm.cmd build
-pnpm.cmd test
-pnpm.cmd start
+rustup target add wasm32-unknown-unknown
+python tools/pdfium.py win-x64
+$env:QUIZ_PDFIUM = (Resolve-Path 'vendor-pdfium/win-x64/bin/pdfium.dll').Path
+pnpm.cmd --dir quiz-site install --frozen-lockfile --ignore-scripts
+pnpm.cmd --dir quiz-site build
+pnpm.cmd --dir quiz-site test
+pnpm.cmd --dir quiz-site start
 ```
 
-开发服务默认只监听 `127.0.0.1:3210`，数据写入项目内被 Git 忽略的 `data`。可以设置 `QUIZ_PORT` 和 `QUIZ_DATA_DIR`。测试请使用独立的新目录，不要指向安装版的真实数据库。
+macOS 使用 Xcode 命令行工具，在仓库根目录执行。
 
-修改前端时保持后端运行，在另一个终端执行 `pnpm.cmd dev`。Vite 会把 API 请求转发给本机 3210 端口。编译前端后重新运行服务可检查实际打包界面。
+```bash
+rustup target add wasm32-unknown-unknown
+python3 tools/pdfium.py mac-univ
+export QUIZ_PDFIUM="$PWD/vendor-pdfium/mac-univ/lib/libpdfium.dylib"
+pnpm --dir quiz-site install --frozen-lockfile --ignore-scripts
+pnpm --dir quiz-site build
+pnpm --dir quiz-site test
+pnpm --dir quiz-site start
+```
 
-## 生产文件与本机身份
+开发服务默认在 `http://127.0.0.1:3210`，数据位于 `quiz-site/data`。可通过 `QUIZ_PORT` 和 `QUIZ_DATA_DIR` 指定端口和独立目录。修改页面后运行 `pnpm dev` 会重建页面并启动调试服务。首次在浏览器中访问时建立管理员账号。
 
-编译后使用 `pnpm.cmd run stage <全新目录>`。脚本按锁文件准备生产依赖并保留许可声明，排除个人数据库、原题、开发工具与平台相关的原生画布模块。运行文件由各平台的打包脚本直接使用。客户端的 PDF 渲染使用 WebView 画布，本机服务提取 PDF 文字。两端共用安装包内的 PDF.js 字符映射表，离线识别使用预定义字形编码的中文试卷。
+`pnpm test` 运行整个工作区的 Rust 测试，编译调试服务，再用临时目录和合成样本验证真实 HTTP 接口、PDF 字符映射和文件迁移。可在仓库根目录另行执行 `cargo fmt --all -- --check` 和 `cargo clippy --locked --workspace --all-targets -- -D warnings`。安卓旧版 WebView 兼容性测试见[安卓构建步骤](../android/README.md)。
 
-开发服务第一次运行需要创建账号。安装版由原生窗口启动并注入随机的本机会话凭证，空数据库自动建立「本机用户」。已有密码的账号和局域网访问仍需独立认证。不要在普通网页、日志或分享链接中传递本机凭证。整站备份由 `server/archives.mjs` 流式写入，恢复前校验清单、资源和数据库，换机后清理旧会话、共享配置和无法解密的 AI 配置密钥。
+## 数据与版本兼容
 
-## 目录与行为
+安装版由原生窗口传递随机的本机凭证。空数据库自动建立「本机用户」，已有密码的账号和局域网访客仍需独立认证。局域网模式默认关闭。不要在日志或分享链接中传递本机凭证。
 
-- `src/main.tsx` 负责登录、主导航和历史链接。练习入口为 `/`，原练习、统计和组卷链接会跳转到相应位置。
-- `src/Banks.tsx` 负责导入、校对、编辑与分享。只有校对 PDF 时才载入 PDF 阅读器。
-- `src/Learning.tsx` 负责练习范围、题量预览、组卷模板和继续作答。题量预览不创建答题记录。
-- `src/Study.tsx` 负责答题、保存、标记、交卷与解析，`src/Records.tsx` 负责错题本、历史和统计。
-- `server/app.mjs` 提供 API。选题、评分与间隔复习在 `server/domain.mjs`，本地数据由 `server/store.mjs` 管理。
-- 个人笔记和 AI 解答按用户和题目 ID 关联。解答的保存、移除与撤销不向第三方再发请求。主动提前查看已存解答会记录为看过答案。
-
-## 验证
-
-`pnpm.cmd test` 使用临时数据库和合成样本。AI 测试通过本地适配器运行。另可执行 `pnpm.cmd exec tsc --noEmit --noUnusedLocals --noUnusedParameters` 检查未使用的引用。
-
-`pnpm.cmd bench` 在独立临时目录创建 3,000 道题、5,000 条作答和 60 场历史考试，测量题量预览、完整统计、到期检查和 300 道题整组批阅的耗时。输出为 5 轮的中位数和每轮毫秒数，不含网络传输或界面绘制。测试与基准使用合成数据，完成后自动关闭并移除临时数据库。
-
-首次打开旧库时，SQLite 会为题目目录、历史作答和未完成记录补建索引，保留原有记录和备份格式。首页只查未完成任务和当日概览。错题本合并读取最近作答和未答题，完整统计在进入统计页时计算。
-
-发布前请在空白环境和带旧记录的环境中检查导入、逐题与整组提交、断线重试、离开考试、错题重练、备份和数据保留。不要把个人账号、题库、密钥或测试样本打进发布包。
+服务沿用原数据库、备份格式和用户数据路径。[备份与恢复](../engine/src/archives.rs)检查清单、资源与数据库，恢复时清理失效会话、共享配置和无法解密的 AI 密钥。个人笔记与 AI 解答按用户和题目分开存储，查看、移除和撤销已保存的解答无需再请求服务商。请在独立目录中验证旧版数据，避免对日常使用的数据库执行恢复测试。

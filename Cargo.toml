@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["engine", "client"]
+default-members = ["engine"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+
+[profile.release]
+strip = true
+opt-level = 2
+lto = "thin"
+codegen-units = 8
+
+[profile.release.package.quiz-client]
+opt-level = "s"
+
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3

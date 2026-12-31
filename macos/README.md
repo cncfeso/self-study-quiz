@@ -6,22 +6,23 @@
 
 ## 从源码构建
 
-在配有 Xcode 命令行工具、Node.js 24.24.0 和 pnpm 11.25.0 的 Mac 上，从仓库根目录执行以下命令。
+在配有 Xcode 命令行工具、Rust 1.101.0、rustup、Python 3.12 或更高版本、Node.js 24.24.0 和 pnpm 11.25.0 的 Mac 上，从仓库根目录执行以下命令。
 
 ```bash
 bash macos/build.sh "$PWD/交付"
 ```
 
-脚本下载两种架构的 Node.js 官方发行文件并校验 SHA-256，编译两个 Swift 目标，用 `lipo` 分别合并主程序与运行时。通过前端编译和应用测试后，生成图标和生产依赖，使用本地签名并打包为通用 PKG。安装不需要再下载 Node.js。发布包未使用 Developer ID，也未做 Apple 公证。
+脚本校验通用 PDFium 的 SHA-256，运行 Rust、界面和接口测试，编译两个 Swift 窗口和两个 Rust 服务目标，分别用 `lipo` 合并。应用包含 Rust 编译的 WebAssembly 页面、内置字体映射表与许可文本。使用本地签名并打包为通用 PKG。发布包未使用 Developer ID，也未做 Apple 公证。
 
 ## 验收
 
-[构建工作流](../.github/workflows/macos.yml)在 macOS 26 构建，使用 Apple 芯片和 Intel 两个环境安装同一份 PKG。以下命令在安装完成后检查应用签名、运行时架构和实际窗口。
+[构建工作流](../.github/workflows/macos.yml)在 macOS 26 构建，使用 Apple 芯片和 Intel 两个环境安装同一份 PKG。以下命令在安装完成后检查应用签名、服务和 PDF 库架构和实际窗口。
 
 ```bash
 app="/Applications/自主刷题.app"
 codesign --verify --deep --strict --verbose=2 "$app"
-"$app/Contents/Helpers/quiz-node" -p 'process.arch + " " + process.version'
+lipo "$app/Contents/Helpers/quiz-engine" -verify_arch arm64 x86_64
+lipo "$app/Contents/Frameworks/libpdfium.dylib" -verify_arch arm64 x86_64
 "$app/Contents/MacOS/Quiz" --check-installation
 ```
 

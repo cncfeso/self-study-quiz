@@ -74,10 +74,17 @@ Type: files; Name: "{app}\dist\assets\index-*.css"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\SourcePdf-*.js"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\pdf.worker.min-*.mjs"; Check: ExistingInstallation
 Type: files; Name: "{app}\dist\assets\pdf.worker-*.js"; Check: ExistingInstallation
+Type: files; Name: "{app}\dist\assets\pdf-view-*.js"; Check: ExistingInstallation
+Type: filesandordirs; Name: "{app}\node_modules"; Check: LegacyInstallation
+Type: filesandordirs; Name: "{app}\server"; Check: LegacyInstallation
+Type: files; Name: "{app}\.runtime\node.exe"; Check: LegacyInstallation
+Type: files; Name: "{app}\.runtime\LICENSE-node.txt"; Check: LegacyInstallation
+Type: dirifempty; Name: "{app}\.runtime"; Check: LegacyInstallation
+Type: files; Name: "{app}\package.json"; Check: LegacyInstallation
 
 [Files]
 Source: "{#WebViewBootstrapper}"; DestName: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
-Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,*.pid,*.map,*.d.ts,*.d.mts,*.d.cts,\node_modules\.bin\*,\node_modules\.pnpm\*,.modules.yaml,.package-map.json,.pnpm-workspace-state-v1.json,\node_modules\lucide-react\dist\*"
+Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\*,.qa\*,.private\*,*.pid,*.map,*.sqlite,*.log,*.pem,*.key"
 
 [Icons]
 Name: "{group}\自主刷题"; Filename: "{app}\自主刷题.exe"; WorkingDir: "{app}"
@@ -89,9 +96,15 @@ Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\自主刷题.exe"; Tasks:
 Filename: "{app}\自主刷题.exe"; Description: "打开自主刷题"; Flags: nowait postinstall skipifsilent
 
 [Code]
+var
+  WasLegacy: Boolean;
+function LegacyInstallation(): Boolean;
+begin
+  Result := WasLegacy;
+end;
 function ExistingInstallation(): Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\自主刷题.exe')) and FileExists(ExpandConstant('{app}\server\index.mjs'));
+  Result := FileExists(ExpandConstant('{app}\自主刷题.exe')) and (WasLegacy or FileExists(ExpandConstant('{app}\quiz-engine.exe')));
 end;
 
 function StopInstalledApp(): Boolean;
@@ -128,6 +141,11 @@ begin
     end;
   end;
   Result := '';
+  WasLegacy := FileExists(ExpandConstant('{app}\自主刷题.exe')) and
+    FileExists(ExpandConstant('{app}\.runtime\node.exe')) and
+    FileExists(ExpandConstant('{app}\server\index.mjs')) and
+    FileExists(ExpandConstant('{app}\node_modules\fastify\package.json')) and
+    FileExists(ExpandConstant('{app}\package.json'));
   if not StopInstalledApp() then Result := '请关闭自主刷题窗口并重试。';
 end;
 

@@ -2,22 +2,28 @@
 
 把 Word 或 PDF 里的复习题变成自己的题库，随时练习、复习错题、做计时模拟考试。**装好就能用，日常刷题完全离线。** 新设备自动进入「本机用户」，无需注册、搭建服务或另装开发工具。只有使用 AI 讲解时才需要自己的 API Key。
 
-## 下载 2.1.0
+## 下载 3.0.0
 
 | 设备 | 安装包 | 适用范围 |
 | --- | --- | --- |
-| Windows | [下载 EXE](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-windows-x64-setup.exe) | Windows 10 / 11 x64，内含 WebView2 离线安装程序 |
-| Mac | [下载通用 PKG](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-macos-universal.pkg) | macOS 14 及以上，Apple 芯片与 Intel 共用 |
-| Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/self-study-quiz-2.1.0-android.apk) | Android 8.0 及以上，系统 WebView 69 或更新版本，支持 ARM64、ARMv7 和 x86_64 |
+| Windows | [下载 EXE](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-windows-x64-setup.exe) | Windows 10 / 11 x64，内含 WebView2 离线安装程序 |
+| Mac | [下载通用 PKG](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-macos-universal.pkg) | macOS 14 及以上，Apple 芯片与 Intel 共用 |
+| Android | [下载通用 APK](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/self-study-quiz-3.0.0-android.apk) | Android 8.0 及以上，系统 WebView 69 或更新版本，支持 ARM64、ARMv7 和 x86_64 |
 
-[图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/Self-Study-Quiz-2.1.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/QuizSample.zip) · [SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v2.1.0)
+[图文使用说明](docs/使用说明.md) · [下载 Markdown 手册](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/Self-Study-Quiz-3.0.0-Guide.md) · [示例题库](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/QuizSample.zip) · [SHA-256 校验值](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/SHA256SUMS.txt) · [全部发布文件](https://github.com/cncfeso/self-study-quiz/releases/tag/v3.0.0)
 
 Windows 版采用 `cncfeso` 自签名证书，系统可能提示未知发布者。Mac 版应用已作本地签名，安装包没有 Developer ID 签名和 Apple 公证，首次安装可能需要[在系统设置中确认](https://support.apple.com/zh-cn/102445)。Android 版已签名，安装时可能提示允许当前来源。请从本仓库下载，核对来源和校验值。
+
+## 从 2.x 升级
+
+3.0.0 改用 Rust 实现本机服务、题库与学习逻辑、页面和交互。桌面版不再附带 Node.js，安卓版不再打包 libnode。题库、账号、答题记录和备份继续使用原有格式。
+
+建议先在「设置 → 数据备份」创建整站备份并另存到应用外，退出旧版，再直接安装对应平台的更新。**请保留原应用和数据，不要先卸载或清除存储。** 仅从一台设备迁到另一台设备时，才需要在目标设备恢复整站备份。历史版本可在[发布记录](https://github.com/cncfeso/self-study-quiz/releases)中查看。
 
 ## 第一次练习
 
 1. **有自己的资料**就点「选择文件」，导入 DOCX 或可复制文字的 PDF。对照原文检查识别结果，确认后点「入库」。每份文件最多 20 MB，PDF 最多 300 页。
-2. **想先试一下**就下载 [QuizSample.zip](https://github.com/cncfeso/self-study-quiz/releases/download/v2.1.0/QuizSample.zip)，无需解压。在首页点「从 ZIP 恢复题库」，选中它，再点「练习此题库」。示例含 6 道单选、多选和判断题。
+2. **想先试一下**就下载 [QuizSample.zip](https://github.com/cncfeso/self-study-quiz/releases/download/v3.0.0/QuizSample.zip)，无需解压。在首页点「从 ZIP 恢复题库」，选中它，再点「练习此题库」。示例含 6 道单选、多选和判断题。
 3. 在「练习」中选择章节、范围和题数，点「开始练习」。默认逐题批阅，也可以在「更多选项」里选整组提交。中途点「保存退出」，以后可以继续。
 
 ![Windows 上使用示例题库选择章节、范围和题数](docs/practice.png)
